@@ -1,0 +1,9 @@
+/target
+frontend/node_modules
+frontend/dist
+data/
+bin/*.exe
+bin/*.dll
+*.db
+*.db-wal
+*.db-shm
