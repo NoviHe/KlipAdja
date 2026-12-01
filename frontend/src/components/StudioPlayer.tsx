@@ -536,7 +536,7 @@ export function StudioPlayer({
     showLokaLayer && lokaHook ? computeHookFadeOpacity(lokaHook, relPos, clipDur) : 0;
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 flex flex-col items-center gap-3">
+    <div className="flex h-full w-auto min-w-[290px] shrink-0 flex-col items-center gap-2.5 rounded-[8px] border border-[var(--stroke-default)] bg-[var(--card-bg)] p-3.5">
       <video
         key={project.id}
         ref={setVideoNode}
@@ -551,14 +551,19 @@ export function StudioPlayer({
         style={{ position: "fixed", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
       />
 
-      <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="font-semibold text-zinc-200 truncate max-w-[200px]">{clip.title}</div>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-semibold text-[var(--text-primary)]">{clip.title}</div>
+          <div className="text-[11px] tabular-nums text-[var(--text-secondary)]">
+            {clipDur.toFixed(1)}s • 9:16 Preview
+          </div>
+        </div>
         <div className="flex items-center gap-1.5">
-          <Shield className="h-3.5 w-3.5 text-zinc-400" />
+          <Shield className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
           <select
             value={safeZone}
             onChange={(e) => setSafeZone(e.target.value as SafeZoneMode)}
-            className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-200"
+            className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2 py-1 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
           >
             <option value="off">Safe Zone: Off</option>
             <option value="shorts">YouTube Shorts</option>
@@ -568,10 +573,11 @@ export function StudioPlayer({
         </div>
       </div>
 
-      <div
-        ref={previewWrapRef}
-        className="relative w-full max-w-[290px] aspect-[9/16] overflow-hidden rounded-xl border border-zinc-700 bg-black shadow-xl"
-      >
+      <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+        <div
+          ref={previewWrapRef}
+          className="relative aspect-[9/16] h-full max-h-[calc(100vh-200px)] w-auto max-w-full overflow-hidden rounded-[8px] border border-[var(--stroke-strong)] bg-black"
+        >
         <canvas
           ref={canvasRef}
           width={CANVAS_W}
@@ -630,6 +636,7 @@ export function StudioPlayer({
             </div>
           </div>
         )}
+        </div>
       </div>
 
       <div className="w-full space-y-2 text-xs">
@@ -653,7 +660,11 @@ export function StudioPlayer({
             <button
               type="button"
               onClick={() => void togglePlay()}
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1 font-semibold text-zinc-950 hover:bg-amber-400"
+              style={{
+                backgroundColor: "var(--accent-primary)",
+                color: "var(--accent-text)",
+              }}
+              className="inline-flex items-center gap-1 rounded-[4px] px-3 py-1 font-semibold hover:opacity-90"
             >
               {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {playing ? "Pause" : "Play"}
@@ -662,10 +673,19 @@ export function StudioPlayer({
               type="button"
               onClick={() => setLoopClip((v) => !v)}
               title="Loop clip"
-              className={`rounded-lg border px-2 py-1 ${
+              style={
                 loopClip
-                  ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
-                  : "border-zinc-700 bg-zinc-800 text-zinc-400"
+                  ? {
+                      borderColor: "var(--accent-border)",
+                      backgroundColor: "var(--accent-subtle)",
+                      color: "var(--accent-primary)",
+                    }
+                  : undefined
+              }
+              className={`rounded-[4px] border px-2 py-1 ${
+                loopClip
+                  ? ""
+                  : "border-[var(--stroke-default)] bg-[var(--control-bg)] text-[var(--text-secondary)] hover:bg-[var(--control-hover)]"
               }`}
             >
               <Repeat className="h-3.5 w-3.5" />
@@ -674,12 +694,12 @@ export function StudioPlayer({
               type="button"
               onClick={() => setMuted((v) => !v)}
               title="Toggle mute"
-              className="rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300"
+              className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-1 text-[var(--text-primary)] hover:bg-[var(--control-hover)]"
             >
               {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
             </button>
           </div>
-          <span className="font-mono text-[11px] text-zinc-400">
+          <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
             {relPos.toFixed(1)}s / {clipDur.toFixed(1)}s
           </span>
         </div>

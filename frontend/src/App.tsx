@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Trash2, FolderKanban, Activity, Clapperboard, FileText, Download, XCircle } from "lucide-react";
+import { FolderKanban, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { api, connectJobsWebSocket } from "./api/client";
 import { applyJobEvent, dedupeJobs, upsertJobs } from "./utils/jobs";
 import type {
@@ -17,17 +17,19 @@ import type {
   SystemProbe,
   Transcript,
 } from "./types/api";
-import { SystemBar } from "./components/SystemBar";
+import { TitleBar } from "./components/TitleBar";
+import { StatusBar } from "./components/StatusBar";
 import { SettingsModal } from "./components/SettingsModal";
 import { IngestPanel } from "./components/IngestPanel";
+import { ProjectList } from "./components/ProjectList";
+import { JobsDrawer } from "./components/JobsDrawer";
 import { MediaPlayer } from "./components/MediaPlayer";
 import { TranscriptEditor } from "./components/TranscriptEditor";
 import { ClipList } from "./components/ClipList";
 import { StudioPlayer } from "./components/StudioPlayer";
-import { DualCropEditor } from "./components/DualCropEditor";
-import { CaptionStylePanel } from "./components/CaptionStylePanel";
-import { WatermarkPanel } from "./components/WatermarkPanel";
+import { StudioInspector } from "./components/StudioInspector";
 import { RenderQueuePanel } from "./components/RenderQueuePanel";
+import { Expander } from "./components/ui";
 
 export function App() {
   const [probe, setProbe] = useState<SystemProbe | null>(null);
@@ -58,8 +60,20 @@ export function App() {
   const [currentTime, setCurrentTime] = useState(0);
   const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [leftRailOpen, setLeftRailOpen] = useState(true);
+  const [jobsDrawerOpen, setJobsDrawerOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    const saved = localStorage.getItem("klipadja-theme");
+    return saved === "light" ? "light" : "dark";
+  });
   const patchTimerRef = useRef<number | undefined>(undefined);
   const selectedIdRef = useRef<string | null>(selectedId);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    localStorage.setItem("klipadja-theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -370,6 +384,32 @@ export function App() {
   const selectedProject = projects.find((p) => p.id === selectedId) ?? null;
   const activeClip = clips.find((c) => c.id === activeClipId) ?? null;
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+        e.preventDefault();
+        setSettingsOpen((v) => !v);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "1") {
+        e.preventDefault();
+        setCenterTab("source");
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "2" && selectedProject && activeClip) {
+        e.preventDefault();
+        setCenterTab("studio");
+        return;
+      }
+      if (e.key === "Escape") {
+        if (settingsOpen) setSettingsOpen(false);
+        else if (jobsDrawerOpen) setJobsDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedProject, activeClip, settingsOpen, jobsDrawerOpen]);
+
   const isRunningJob = (jobType: string) =>
     jobs.some(
       (j) =>
@@ -378,328 +418,256 @@ export function App() {
         (j.status === "queued" || j.status === "running")
     );
 
+  const activeRenderCount = jobs.filter(
+    (j) => j.type === "render" && (j.status === "queued" || j.status === "running")
+  ).length;
+
+  const renderQueueNode = (
+    <RenderQueuePanel
+      projectId={selectedId}
+      activeClipId={activeClipId}
+      selectedClipIds={selectedClipIds}
+      totalCount={clips.length}
+      nvencAvailable={Boolean(probe?.gpu.nvenc_available)}
+      activeRenderCount={activeRenderCount}
+      onEnqueue={(ids) => handleEnqueueRender(ids)}
+    />
+  );
+
+  const clipListNode = (
+    <ClipList
+      projectId={selectedId}
+      hasTranscript={Boolean(transcript)}
+      currentTime={currentTime}
+      clips={clips}
+      activeClipId={activeClipId}
+      selectedClipIds={selectedClipIds}
+      discovering={isRunningJob("highlights")}
+      defaultProvider={settings.llm_provider}
+      onSelectClip={(c) => {
+        setActiveClipId(c.id);
+        setCenterTab("studio");
+        handleSeek(c.start_sec);
+      }}
+      onToggleClipSelection={(clipId) =>
+        setSelectedClipIds((prev) =>
+          prev.includes(clipId) ? prev.filter((id) => id !== clipId) : [...prev, clipId]
+        )
+      }
+      onSelectAllClips={() => setSelectedClipIds(clips.map((c) => c.id))}
+      onClearClipSelection={() => setSelectedClipIds([])}
+      onFindHighlights={handleFindHighlights}
+      onCreateManualClip={(s, e) => handleCreateManualClip(s, e)}
+      onUpdateClip={handleUpdateClip}
+      onDeleteClip={handleDeleteClip}
+      onDeleteClipsBulk={handleDeleteClipsBulk}
+      onRenderClip={(clipId) => handleEnqueueRender([clipId])}
+    />
+  );
+
   return (
-    <div className="min-h-screen flex flex-col bg-zinc-950 text-zinc-100">
-      <SystemBar
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--mica-bg)] text-[var(--text-primary)]">
+      <TitleBar
         probe={probe}
         probing={probing}
+        activeProject={selectedProject}
+        hasActiveClip={Boolean(activeClip)}
+        centerTab={centerTab}
+        onChangeTab={setCenterTab}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
         onRefreshProbe={() => void refreshProbe()}
         onOpenSettings={() => setSettingsOpen(true)}
         onNewSession={handleNewSession}
       />
 
-      <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4">
-        <aside className="lg:col-span-3 space-y-4">
-          <IngestPanel
-            onCreate={handleCreateProject}
-            onUploadFile={handleUploadProjectFile}
-          />
-
-          <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              <FolderKanban className="h-3.5 w-3.5" />
-              Projects ({projects.length})
-            </div>
-            {projects.length === 0 ? (
-              <p className="text-xs text-zinc-500">No projects yet.</p>
-            ) : (
-              <ul className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
-                {projects.map((p) => {
-                  const active = p.id === selectedId;
-                  return (
-                    <li
-                      key={p.id}
-                      className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs cursor-pointer ${
-                        active
-                          ? "border-amber-500/70 bg-amber-500/10 text-zinc-100"
-                          : "border-zinc-800 bg-zinc-950/60 text-zinc-300 hover:border-zinc-700"
-                      }`}
-                      onClick={() => setSelectedId(p.id)}
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-medium">{p.title}</div>
-                        <div className="text-[11px] text-zinc-500">
-                          {p.source_type} • {p.status}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        title="Delete project"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleDeleteProject(p.id);
-                        }}
-                        className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 space-y-2.5">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Left Collapsible Navigation Rail (Always Projects & Ingest) */}
+        {leftRailOpen ? (
+          <aside className="flex min-h-0 w-[260px] shrink-0 flex-col gap-3 border-r border-[var(--stroke-divider)] bg-[var(--layer-default)] p-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                <Activity className="h-3.5 w-3.5" />
-                Recent Jobs {jobs.length > 0 ? `(${jobs.length})` : ""}
-              </div>
-              {jobs.some((j) => j.status !== "queued" && j.status !== "running") && (
-                <button
-                  type="button"
-                  onClick={() => void handleClearJobs(null)}
-                  title="Clear finished recent jobs"
-                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100"
-                >
-                  <Trash2 className="h-3 w-3" />
-                  Clear
-                </button>
-              )}
+              <span className="px-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                Projects &amp; Ingest
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setLeftRailOpen(false)}
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                className="rounded-[4px] p-1 text-[var(--text-secondary)] hover:bg-[var(--control-hover)] hover:text-[var(--text-primary)]"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
             </div>
-            {jobs.length === 0 ? (
-              <p className="text-xs text-zinc-500">No jobs recorded yet.</p>
-            ) : (
-              <ul className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                {[...jobs]
-                  .sort((a, b) => {
-                    const rank = (s: string) => (s === "running" ? 0 : s === "queued" ? 1 : 2);
-                    const rd = rank(a.status) - rank(b.status);
-                    if (rd !== 0) return rd;
-                    return b.updated_at.localeCompare(a.updated_at);
-                  })
-                  .map((j) => {
-                    const isActiveRender =
-                      j.type === "render" && (j.status === "queued" || j.status === "running");
-                    const isDoneRender =
-                      j.type === "render" && j.status === "done" && Boolean(j.clip_id);
-                    return (
-                      <li
-                        key={j.id}
-                        className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5 text-[11px] space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2 font-medium">
-                          <span className="uppercase text-zinc-300">{j.type}</span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span
-                              className={
-                                j.status === "error"
-                                  ? "text-red-400"
-                                  : j.status === "done"
-                                    ? "text-emerald-400"
-                                    : j.status === "cancelled"
-                                      ? "text-zinc-500"
-                                      : "text-amber-300"
-                              }
-                            >
-                              {j.status} ({Math.round(j.progress * 100)}%)
-                            </span>
-                            {isActiveRender && (
-                              <button
-                                type="button"
-                                title="Cancel render"
-                                onClick={() => void handleCancelJob(j.id)}
-                                className="text-zinc-400 hover:text-red-400"
-                              >
-                                <XCircle className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                            {isDoneRender && j.clip_id && (
-                              <a
-                                href={api.renderFileUrl(j.clip_id)}
-                                download
-                                title="Download rendered MP4"
-                                className="text-emerald-400 hover:text-emerald-300"
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </a>
-                            )}
-                          </div>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                          <div
-                            className={`h-full transition-all ${
-                              j.status === "error"
-                                ? "bg-red-500"
-                                : j.status === "done"
-                                  ? "bg-emerald-500"
-                                  : j.status === "cancelled"
-                                    ? "bg-zinc-600"
-                                    : "bg-amber-500"
-                            }`}
-                            style={{ width: `${Math.round(j.progress * 100)}%` }}
-                          />
-                        </div>
-                        {(j.error || j.message) && (
-                          <p className={j.error ? "text-red-400 break-all" : "text-zinc-400"}>
-                            {j.error ?? j.message}
-                          </p>
-                        )}
-                      </li>
-                    );
-                  })}
-              </ul>
-            )}
-          </section>
-        </aside>
 
-        <section className="lg:col-span-6 space-y-4">
-          <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <Expander
+                title="New Project Ingest"
+                defaultOpen={projects.length === 0}
+              >
+                <IngestPanel
+                  onCreate={handleCreateProject}
+                  onUploadFile={handleUploadProjectFile}
+                />
+              </Expander>
+
+              <ProjectList
+                projects={projects}
+                selectedId={selectedId}
+                onSelect={(id) => setSelectedId(id)}
+                onDelete={handleDeleteProject}
+              />
+            </div>
+          </aside>
+        ) : (
+          <aside className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-[var(--stroke-divider)] bg-[var(--layer-default)] py-2.5">
             <button
               type="button"
-              onClick={() => setCenterTab("source")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                centerTab === "source"
-                  ? "bg-amber-500 text-zinc-950"
-                  : "bg-zinc-900 text-zinc-300 border border-zinc-800 hover:bg-zinc-800"
-              }`}
+              onClick={() => setLeftRailOpen(true)}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="rounded-[4px] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--control-hover)] hover:text-[var(--text-primary)]"
             >
-              <FileText className="h-3.5 w-3.5" />
-              Source &amp; Transcript
+              <PanelLeftOpen className="h-4 w-4" />
             </button>
+
             <button
               type="button"
-              disabled={!selectedProject || !activeClip}
-              onClick={() => setCenterTab("studio")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40 ${
-                centerTab === "studio"
-                  ? "bg-amber-500 text-zinc-950"
-                  : "bg-zinc-900 text-zinc-300 border border-zinc-800 hover:bg-zinc-800"
-              }`}
+              onClick={() => setLeftRailOpen(true)}
+              title={`Projects (${projects.length})`}
+              aria-label="Open Projects rail"
+              className="relative rounded-[4px] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--control-hover)] hover:text-[var(--text-primary)]"
             >
-              <Clapperboard className="h-3.5 w-3.5" />
-              Pre-Render Studio (9:16)
+              <FolderKanban className="h-4 w-4" />
             </button>
-          </div>
+          </aside>
+        )}
 
+        {/* Center Stage */}
+        <main
+          className={
+            centerTab === "studio" && selectedProject && activeClip
+              ? "min-h-0 min-w-0 flex-1 overflow-hidden p-3"
+              : "min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto p-4"
+          }
+        >
           {centerTab === "studio" && selectedProject && activeClip ? (
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-              <div className="xl:col-span-5">
-                <StudioPlayer
-                  project={selectedProject}
-                  clip={activeClip}
-                  layoutConfig={activeClip.layout_config}
-                  captionConfig={activeClip.caption_config}
-                  defaultWatermark={settings.default_watermark}
-                  transcript={transcript}
-                  currentTime={currentTime}
-                  seekRequest={seekRequest}
-                  onTimeUpdate={setCurrentTime}
-                  onVideoElement={setStudioVideoEl}
-                />
-              </div>
-              <div className="xl:col-span-7 space-y-4">
-                <DualCropEditor
-                  videoElement={studioVideoEl}
-                  layoutConfig={activeClip.layout_config}
-                  clipStartSec={activeClip.start_sec}
-                  currentTime={currentTime}
-                  srcWidth={selectedProject.width}
-                  srcHeight={selectedProject.height}
-                  selectedClipCount={selectedClipIds.length}
-                  totalClipCount={clips.length}
-                  presets={layoutPresets}
-                  onChange={(nextLayout) =>
-                    queueDebouncedClipPatch(activeClip.id, { layout_config: nextLayout })
+            <div className="flex h-full min-h-0 items-stretch gap-3 overflow-x-auto">
+              <StudioPlayer
+                project={selectedProject}
+                clip={activeClip}
+                layoutConfig={activeClip.layout_config}
+                captionConfig={activeClip.caption_config}
+                defaultWatermark={settings.default_watermark}
+                transcript={transcript}
+                currentTime={currentTime}
+                seekRequest={seekRequest}
+                onTimeUpdate={setCurrentTime}
+                onVideoElement={setStudioVideoEl}
+              />
+              <StudioInspector
+                clip={activeClip}
+                videoElement={studioVideoEl}
+                currentTime={currentTime}
+                srcWidth={selectedProject.width}
+                srcHeight={selectedProject.height}
+                selectedClipCount={selectedClipIds.length}
+                totalClipCount={clips.length}
+                layoutPresets={layoutPresets}
+                captionPresets={captionPresets}
+                watermark={
+                  activeClip.layout_config.watermark ??
+                  settings.default_watermark ?? {
+                    enabled: false,
+                    kind: "text",
+                    text: "@KlipAdja",
+                    image_path: "",
+                    position: "top_right",
+                    opacity: 0.75,
+                    scale_pct: 18,
+                    margin_px: 36,
                   }
-                  onApplyToClips={handleApplyLayoutBulk}
-                  onDetectFacecam={async () => {
-                    const res = await api.detectFacecam(selectedProject.id, currentTime);
-                    return {
-                      top_crop: res.top_crop,
-                      detector: res.detector,
-                      detections_found: res.detections_found,
-                    };
-                  }}
-                  onAnalyzeSpeaker={async (switchMode) => {
-                    const res = await api.analyzeClipSpeaker(activeClip.id, switchMode);
-                    setClips((prev) =>
-                      prev.map((c) => (c.id === activeClip.id ? res.clip : c))
-                    );
-                    return {
-                      keyframes: res.keyframes,
-                      speaker_switches: res.speaker_switches,
-                      detector: res.detector,
-                    };
-                  }}
-                  onSavePreset={async (name) => {
-                    const created = await api.createLayoutPreset(name, activeClip.layout_config);
-                    setLayoutPresets((prev) => [created, ...prev]);
-                  }}
-                  onDeletePreset={async (id) => {
-                    await api.deleteLayoutPreset(id);
-                    setLayoutPresets((prev) => prev.filter((p) => p.id !== id));
-                  }}
-                />
-                <CaptionStylePanel
-                  captionConfig={activeClip.caption_config}
-                  totalClipCount={clips.length}
-                  presets={captionPresets}
-                  onChange={(nextCap) =>
-                    queueDebouncedClipPatch(activeClip.id, { caption_config: nextCap })
-                  }
-                  onApplyToAll={handleApplyCaptionsToAll}
-                  onSavePreset={async (name) => {
-                    const created = await api.createCaptionPreset(
-                      name,
-                      activeClip.caption_config
-                    );
-                    setCaptionPresets((prev) => [created, ...prev]);
-                  }}
-                  onDeletePreset={async (id) => {
-                    await api.deleteCaptionPreset(id);
-                    setCaptionPresets((prev) => prev.filter((p) => p.id !== id));
-                  }}
-                />
-                <WatermarkPanel
-                  watermark={
-                    activeClip.layout_config.watermark ??
-                    settings.default_watermark ?? {
-                      enabled: false,
-                      kind: "text",
-                      text: "@KlipAdja",
-                      image_path: "",
-                      position: "top_right",
-                      opacity: 0.75,
-                      scale_pct: 18,
-                      margin_px: 36,
-                    }
-                  }
-                  totalClipCount={clips.length}
-                  onChange={(nextWm) =>
-                    queueDebouncedClipPatch(activeClip.id, {
-                      layout_config: { ...activeClip.layout_config, watermark: nextWm },
-                    })
-                  }
-                  onApplyToAll={async () => {
-                    if (!selectedId) return;
-                    const wmToApply =
-                      activeClip.layout_config.watermark ?? settings.default_watermark;
-                    const updatedClips = await Promise.all(
-                      clips.map((c) =>
-                        api.updateClip(c.id, {
-                          layout_config: { ...c.layout_config, watermark: wmToApply },
-                        })
-                      )
-                    );
-                    setClips(updatedClips);
-                  }}
-                  onSaveAsGlobalDefault={async (wm) => {
-                    const saved = await api.saveSettings({
-                      ...settings,
-                      default_watermark: wm,
-                    });
-                    setSettings(saved);
-                  }}
-                  onImageUploaded={(nextWm) => {
-                    setSettings((prev) => ({ ...prev, default_watermark: nextWm }));
-                    queueDebouncedClipPatch(activeClip.id, {
-                      layout_config: { ...activeClip.layout_config, watermark: nextWm },
-                    });
-                  }}
-                />
-              </div>
+                }
+                onChangeLayout={(nextLayout) =>
+                  queueDebouncedClipPatch(activeClip.id, { layout_config: nextLayout })
+                }
+                onApplyLayoutToClips={handleApplyLayoutBulk}
+                onDetectFacecam={async () => {
+                  const res = await api.detectFacecam(selectedProject.id, currentTime);
+                  return {
+                    top_crop: res.top_crop,
+                    detector: res.detector,
+                    detections_found: res.detections_found,
+                  };
+                }}
+                onAnalyzeSpeaker={async (switchMode) => {
+                  const res = await api.analyzeClipSpeaker(activeClip.id, switchMode);
+                  setClips((prev) =>
+                    prev.map((c) => (c.id === activeClip.id ? res.clip : c))
+                  );
+                  return {
+                    keyframes: res.keyframes,
+                    speaker_switches: res.speaker_switches,
+                    detector: res.detector,
+                  };
+                }}
+                onSaveLayoutPreset={async (name) => {
+                  const created = await api.createLayoutPreset(name, activeClip.layout_config);
+                  setLayoutPresets((prev) => [created, ...prev]);
+                }}
+                onDeleteLayoutPreset={async (id) => {
+                  await api.deleteLayoutPreset(id);
+                  setLayoutPresets((prev) => prev.filter((p) => p.id !== id));
+                }}
+                onChangeCaption={(nextCap) =>
+                  queueDebouncedClipPatch(activeClip.id, { caption_config: nextCap })
+                }
+                onApplyCaptionsToAll={handleApplyCaptionsToAll}
+                onSaveCaptionPreset={async (name) => {
+                  const created = await api.createCaptionPreset(
+                    name,
+                    activeClip.caption_config
+                  );
+                  setCaptionPresets((prev) => [created, ...prev]);
+                }}
+                onDeleteCaptionPreset={async (id) => {
+                  await api.deleteCaptionPreset(id);
+                  setCaptionPresets((prev) => prev.filter((p) => p.id !== id));
+                }}
+                onChangeWatermark={(nextWm) =>
+                  queueDebouncedClipPatch(activeClip.id, {
+                    layout_config: { ...activeClip.layout_config, watermark: nextWm },
+                  })
+                }
+                onApplyWatermarkToAll={async () => {
+                  if (!selectedId) return;
+                  const wmToApply =
+                    activeClip.layout_config.watermark ?? settings.default_watermark;
+                  const updatedClips = await Promise.all(
+                    clips.map((c) =>
+                      api.updateClip(c.id, {
+                        layout_config: { ...c.layout_config, watermark: wmToApply },
+                      })
+                    )
+                  );
+                  setClips(updatedClips);
+                }}
+                onSaveWatermarkDefault={async (wm) => {
+                  const saved = await api.saveSettings({
+                    ...settings,
+                    default_watermark: wm,
+                  });
+                  setSettings(saved);
+                }}
+                onWatermarkImageUploaded={(nextWm) => {
+                  setSettings((prev) => ({ ...prev, default_watermark: nextWm }));
+                  queueDebouncedClipPatch(activeClip.id, {
+                    layout_config: { ...activeClip.layout_config, watermark: nextWm },
+                  });
+                }}
+                onRenderClip={(clipId) => handleEnqueueRender([clipId])}
+              />
             </div>
           ) : (
             <>
@@ -724,52 +692,30 @@ export function App() {
               />
             </>
           )}
-        </section>
+        </main>
 
-        <section className="lg:col-span-3 space-y-4">
-          <RenderQueuePanel
-            projectId={selectedId}
-            activeClipId={activeClipId}
-            selectedClipIds={selectedClipIds}
-            totalCount={clips.length}
-            nvencAvailable={Boolean(probe?.gpu.nvenc_available)}
-            activeRenderCount={
-              jobs.filter(
-                (j) => j.type === "render" && (j.status === "queued" || j.status === "running")
-              ).length
-            }
-            onEnqueue={(ids) => handleEnqueueRender(ids)}
-          />
-          <ClipList
-            projectId={selectedId}
-            hasTranscript={Boolean(transcript)}
-            currentTime={currentTime}
-            clips={clips}
-            activeClipId={activeClipId}
-            selectedClipIds={selectedClipIds}
-            discovering={isRunningJob("highlights")}
-            defaultProvider={settings.llm_provider}
-            onSelectClip={(c) => {
-              setActiveClipId(c.id);
-              setCenterTab("studio");
-              handleSeek(c.start_sec);
-            }}
-            onToggleClipSelection={(clipId) =>
-              setSelectedClipIds((prev) =>
-                prev.includes(clipId) ? prev.filter((id) => id !== clipId) : [...prev, clipId]
-              )
-            }
-            onSelectAllClips={() => setSelectedClipIds(clips.map((c) => c.id))}
-            onClearClipSelection={() => setSelectedClipIds([])}
-            onFindHighlights={handleFindHighlights}
-            onCreateManualClip={(s, e) => handleCreateManualClip(s, e)}
-            onUpdateClip={handleUpdateClip}
-            onDeleteClip={handleDeleteClip}
-            onDeleteClipsBulk={handleDeleteClipsBulk}
-            onRenderClip={(clipId) => handleEnqueueRender([clipId])}
-          />
-        </section>
-      </main>
+        {/* Right Clips & Export Panel (Always pinned on the right across all modes) */}
+        <aside className="flex min-h-0 w-[330px] xl:w-[360px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--stroke-divider)] bg-[var(--layer-default)] p-3">
+          {renderQueueNode}
+          {clipListNode}
+        </aside>
+      </div>
+
+      <StatusBar
+        probe={probe}
+        jobs={jobs}
+        projectCount={projects.length}
+        clipCount={clips.length}
+        onClickJobs={() => setJobsDrawerOpen((v) => !v)}
+      />
+
+      <JobsDrawer
+        open={jobsDrawerOpen}
+        jobs={jobs}
+        onClose={() => setJobsDrawerOpen(false)}
+        onClearJobs={handleClearJobs}
+        onCancelJob={handleCancelJob}
+      />
 
       <SettingsModal
         open={settingsOpen}

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { BookmarkPlus, CopyCheck, Stamp, Upload } from "lucide-react";
 import type { WatermarkConfig } from "../types/api";
 import { api } from "../api/client";
+import { InfoBar, SelectorBar, ToggleSwitch } from "./ui";
 
 interface Props {
   watermark: WatermarkConfig;
@@ -63,59 +64,44 @@ export function WatermarkPanel({
   };
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 space-y-3 text-xs">
+    <div className="space-y-3 rounded-[8px] border border-[var(--stroke-default)] bg-[var(--card-bg)] p-3.5 text-xs">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-zinc-200">
-          <Stamp className="h-4 w-4 text-amber-400" />
-          Watermark Overlay
+        <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+          <Stamp className="h-4 w-4" style={{ color: "var(--accent-primary)" }} />
+          <span>Watermark Overlay</span>
         </div>
 
-        <label className="inline-flex items-center gap-1.5 text-zinc-300 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={wm.enabled}
-            onChange={(e) => onChange({ ...wm, enabled: e.target.checked })}
-            className="accent-amber-500"
-          />
-          Enabled
-        </label>
+        <ToggleSwitch
+          checked={wm.enabled}
+          onChange={(checked) => onChange({ ...wm, enabled: checked })}
+          label="Enabled"
+        />
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-zinc-950 p-1 border border-zinc-800">
-        {(
-          [
-            ["text", "Text Handle"],
-            ["image", "Image Logo (PNG)"],
-          ] as const
-        ).map(([kind, label]) => (
-          <button
-            key={kind}
-            type="button"
-            onClick={() => onChange({ ...wm, enabled: true, kind })}
-            className={`rounded-md py-1 text-[11px] font-medium ${
-              wm.kind === kind
-                ? "bg-amber-500 text-zinc-950"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <SelectorBar
+        size="sm"
+        className="w-full grid grid-cols-2"
+        value={wm.kind}
+        onChange={(kind) => onChange({ ...wm, enabled: true, kind })}
+        items={[
+          { id: "text", label: "Text Handle" },
+          { id: "image", label: "Image Logo (PNG)" },
+        ]}
+      />
 
       {wm.kind === "text" ? (
         <label className="block space-y-1">
-          <span className="text-[11px] text-zinc-400">Watermark Text</span>
+          <span className="text-[11px] text-[var(--text-secondary)]">Watermark Text</span>
           <input
             type="text"
             value={wm.text}
             onChange={(e) => onChange({ ...wm, text: e.target.value })}
             placeholder="@YourChannel"
-            className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
+            className="w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
         </label>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[var(--stroke-divider)] bg-[var(--layer-default)] p-2.5">
           <input
             ref={fileRef}
             type="file"
@@ -126,14 +112,18 @@ export function WatermarkPanel({
             }}
             className="hidden"
           />
-          <div className="min-w-0 flex-1 text-[11px] text-zinc-400 truncate">
+          <div className="min-w-0 flex-1 truncate text-[11px] text-[var(--text-secondary)]">
             {wm.image_path ? `Logo: ${wm.image_path}` : "No logo uploaded yet"}
           </div>
           <button
             type="button"
             disabled={uploading}
             onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1 rounded bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
+            style={{
+              backgroundColor: "var(--accent-primary)",
+              color: "var(--accent-text)",
+            }}
+            className="inline-flex items-center gap-1 rounded-[4px] px-2.5 py-1 text-[11px] font-semibold hover:opacity-90 disabled:opacity-40"
           >
             <Upload className="h-3.5 w-3.5" />
             {uploading ? "Uploading..." : "Upload Logo"}
@@ -141,13 +131,13 @@ export function WatermarkPanel({
         </div>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5">
         <label className="space-y-1">
-          <span className="text-[11px] text-zinc-400">Position</span>
+          <span className="text-[11px] text-[var(--text-secondary)]">Position</span>
           <select
             value={wm.position}
             onChange={(e) => onChange({ ...wm, position: e.target.value })}
-            className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-200"
+            className="w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2 py-1 text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
           >
             <option value="top_right">Top-Right</option>
             <option value="top_left">Top-Left</option>
@@ -158,7 +148,21 @@ export function WatermarkPanel({
         </label>
 
         <label className="space-y-1">
-          <span className="text-[11px] text-zinc-400">
+          <span className="text-[11px] text-[var(--text-secondary)]">Margin (px)</span>
+          <input
+            type="number"
+            min={0}
+            max={160}
+            value={wm.margin_px}
+            onChange={(e) =>
+              onChange({ ...wm, margin_px: Math.min(160, Math.max(0, Number(e.target.value))) })
+            }
+            className="w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2 py-1 tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+          />
+        </label>
+
+        <label className="space-y-1">
+          <span className="text-[11px] tabular-nums text-[var(--text-secondary)]">
             Opacity ({Math.round(wm.opacity * 100)}%)
           </span>
           <input
@@ -173,7 +177,9 @@ export function WatermarkPanel({
         </label>
 
         <label className="space-y-1">
-          <span className="text-[11px] text-zinc-400">Size ({wm.scale_pct}%)</span>
+          <span className="text-[11px] tabular-nums text-[var(--text-secondary)]">
+            Size ({wm.scale_pct}%)
+          </span>
           <input
             type="range"
             min={8}
@@ -183,31 +189,30 @@ export function WatermarkPanel({
             className="w-full accent-amber-500"
           />
         </label>
-
-        <label className="space-y-1">
-          <span className="text-[11px] text-zinc-400">Margin (px)</span>
-          <input
-            type="number"
-            min={0}
-            max={160}
-            value={wm.margin_px}
-            onChange={(e) =>
-              onChange({ ...wm, margin_px: Math.min(160, Math.max(0, Number(e.target.value))) })
-            }
-            className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-200"
-          />
-        </label>
       </div>
 
-      {err && <p className="text-[11px] text-red-400">{err}</p>}
+      {err && (
+        <InfoBar severity="error" onDismiss={() => setErr(null)}>
+          {err}
+        </InfoBar>
+      )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--stroke-divider)] pt-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={totalClipCount === 0}
-            onClick={() => void onApplyToAll().then(() => showNotice(`Applied watermark to all ${totalClipCount} clips`))}
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/60 bg-amber-500/15 px-2.5 py-1 font-medium text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+            onClick={() =>
+              void onApplyToAll().then(() =>
+                showNotice(`Applied watermark to all ${totalClipCount} clips`)
+              )
+            }
+            style={{
+              backgroundColor: "var(--accent-subtle)",
+              borderColor: "var(--accent-border)",
+              color: "var(--accent-primary)",
+            }}
+            className="inline-flex items-center gap-1 rounded-[4px] border px-2.5 py-1 font-medium hover:opacity-90 disabled:opacity-40"
           >
             <CopyCheck className="h-3.5 w-3.5" />
             Apply to All Clips
@@ -217,13 +222,13 @@ export function WatermarkPanel({
             onClick={() =>
               void onSaveAsGlobalDefault(wm).then(() => showNotice("Saved as global default"))
             }
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 font-medium text-zinc-200 hover:bg-zinc-700"
+            className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-1 font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)]"
           >
             <BookmarkPlus className="h-3.5 w-3.5" />
             Set Default
           </button>
         </div>
-        {status && <span className="text-emerald-400">{status}</span>}
+        {status && <span style={{ color: "var(--status-success)" }}>{status}</span>}
       </div>
     </div>
   );

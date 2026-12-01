@@ -13,6 +13,7 @@ import {
   computePreviewSplit,
   sampleSpeakerCrop,
 } from "../utils/previewMath";
+import { InfoBar, SelectorBar } from "./ui";
 
 interface Props {
   videoElement: HTMLVideoElement | null;
@@ -205,44 +206,32 @@ export function DualCropEditor({
   };
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 space-y-3.5 text-xs">
+    <div className="space-y-3.5 rounded-[8px] border border-[var(--stroke-default)] bg-[var(--card-bg)] p-3.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-zinc-200">
-          <Layers className="h-4 w-4 text-amber-400" />
-          Layout &amp; Dual-Crop Editor
+        <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+          <Layers className="h-4 w-4" style={{ color: "var(--accent-primary)" }} />
+          <span>Layout &amp; Dual-Crop Editor</span>
         </div>
 
-        <div className="flex flex-wrap gap-1 rounded-lg bg-zinc-950 p-1 border border-zinc-800">
-          {(
-            [
-              ["facecam_top", "Facecam Top"],
-              ["auto_facetrack", "Follow Speaker"],
-              ["full_vertical", "Full Vertical"],
-              ["blur_fill", "Blur Fill"],
-            ] as [LayoutMode, string][]
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => onChange({ ...layoutConfig, mode })}
-              className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
-                layoutConfig.mode === mode
-                  ? "bg-amber-500 text-zinc-950"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SelectorBar
+          size="sm"
+          value={layoutConfig.mode}
+          onChange={(id) => onChange({ ...layoutConfig, mode: id as LayoutMode })}
+          items={[
+            { id: "facecam_top", label: "Facecam Top" },
+            { id: "auto_facetrack", label: "Follow Speaker" },
+            { id: "full_vertical", label: "Full Vertical" },
+            { id: "blur_fill", label: "Blur Fill" },
+          ]}
+        />
       </div>
 
       {/* 16:9 Source Frame with interactive Crop Overlays */}
       <div
         ref={containerRef}
-        className="relative w-full aspect-video overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950 select-none touch-none"
+        className="relative aspect-video w-full select-none overflow-hidden rounded-[8px] border border-[var(--stroke-strong)] bg-black touch-none"
       >
-        <canvas ref={bgCanvasRef} width={640} height={360} className="h-full w-full block" />
+        <canvas ref={bgCanvasRef} width={640} height={360} className="block h-full w-full" />
 
         {/* Bottom / Content or Follow Speaker Overlay */}
         {(() => {
@@ -284,7 +273,7 @@ export function DualCropEditor({
                 width: `${layoutConfig.bottom_crop.w * 100}%`,
                 height: `${layoutConfig.bottom_crop.h * 100}%`,
               }}
-              className="absolute border-2 border-sky-400 bg-sky-500/15 cursor-move"
+              className="absolute cursor-move border-2 border-sky-400 bg-sky-500/15"
             >
               <span className="inline-block bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">
                 {layoutConfig.mode === "facecam_top" ? "BOTTOM: GAMEPLAY" : "MAIN CROP"}
@@ -292,7 +281,7 @@ export function DualCropEditor({
               <div
                 onPointerDown={(e) => startDrag(e, "bottom_crop", "resize")}
                 title="Resize content crop"
-                className="absolute -right-1.5 -bottom-1.5 h-3.5 w-3.5 rounded-sm bg-sky-400 border border-zinc-950 cursor-nwse-resize"
+                className="absolute -right-1.5 -bottom-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-sm border border-zinc-950 bg-sky-400"
               />
             </div>
           );
@@ -308,7 +297,7 @@ export function DualCropEditor({
               width: `${layoutConfig.top_crop.w * 100}%`,
               height: `${layoutConfig.top_crop.h * 100}%`,
             }}
-            className="absolute border-2 border-amber-400 bg-amber-500/20 cursor-move"
+            className="absolute cursor-move border-2 border-amber-400 bg-amber-500/20"
           >
             <span className="inline-block bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">
               TOP: FACECAM
@@ -316,22 +305,22 @@ export function DualCropEditor({
             <div
               onPointerDown={(e) => startDrag(e, "top_crop", "resize")}
               title="Resize facecam crop"
-              className="absolute -right-1.5 -bottom-1.5 h-3.5 w-3.5 rounded-sm bg-amber-400 border border-zinc-950 cursor-nwse-resize"
+              className="absolute -right-1.5 -bottom-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-sm border border-zinc-950 bg-amber-400"
             />
           </div>
         )}
       </div>
 
       {layoutConfig.mode === "facecam_top" && (
-        <div className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+        <div className="space-y-3 rounded-[6px] border border-[var(--stroke-divider)] bg-[var(--layer-default)] p-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-zinc-400 mr-1">Facecam Preset:</span>
+            <span className="mr-1 text-[11px] text-[var(--text-secondary)]">Facecam Preset:</span>
             {Object.entries(FACECAM_CORNER_PRESETS).map(([label, rect]) => (
               <button
                 key={label}
                 type="button"
                 onClick={() => onChange({ ...layoutConfig, top_crop: rect })}
-                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200 hover:border-amber-500"
+                className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-0.5 text-[11px] text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--control-hover)]"
               >
                 {label}
               </button>
@@ -346,7 +335,12 @@ export function DualCropEditor({
                   bottom_crop: { x: 0.5, y: 0.0, w: 0.5, h: 1.0 },
                 })
               }
-              className="rounded border border-sky-500/60 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25"
+              style={{
+                backgroundColor: "var(--status-info-bg)",
+                borderColor: "var(--status-info-border)",
+                color: "var(--status-info)",
+              }}
+              className="rounded-[4px] border px-2 py-0.5 text-[11px] font-medium hover:opacity-90"
             >
               2-Speaker 50/50
             </button>
@@ -371,22 +365,27 @@ export function DualCropEditor({
                   )
                   .finally(() => setDetecting(false));
               }}
-              className="ml-auto inline-flex items-center gap-1 rounded border border-amber-500/60 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+              style={{
+                backgroundColor: "var(--accent-subtle)",
+                borderColor: "var(--accent-border)",
+                color: "var(--accent-primary)",
+              }}
+              className="ml-auto inline-flex items-center gap-1 rounded-[4px] border px-2 py-0.5 text-[11px] font-medium hover:opacity-90 disabled:opacity-40"
             >
               <ScanFace className="h-3.5 w-3.5" />
               {detecting ? "Scanning..." : "Detect Facecam"}
             </button>
           </div>
-          {detectInfo && <p className="text-[11px] text-emerald-300">{detectInfo}</p>}
-          {detectErr && <p className="text-[11px] text-red-400">{detectErr}</p>}
+          {detectInfo && <InfoBar severity="success">{detectInfo}</InfoBar>}
+          {detectErr && <InfoBar severity="error">{detectErr}</InfoBar>}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label className="space-y-1 sm:col-span-2">
               <div className="flex justify-between text-[11px]">
-                <span className="text-zinc-300">
+                <span className="text-[var(--text-primary)]">
                   Facecam Split ({Math.round(layoutConfig.split_ratio * 100)}%)
                 </span>
-                <span className="font-mono text-zinc-400">
+                <span className="font-mono tabular-nums text-[var(--text-secondary)]">
                   Top {splitInfo.top1920}px / Bot {splitInfo.bottom1920}px
                 </span>
               </div>
@@ -405,7 +404,7 @@ export function DualCropEditor({
 
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
-                <span className="text-[11px] text-zinc-400">Divider px</span>
+                <span className="text-[11px] text-[var(--text-secondary)]">Divider px</span>
                 <input
                   type="number"
                   min={0}
@@ -418,48 +417,48 @@ export function DualCropEditor({
                       divider_px: Math.min(16, Math.max(0, Number(e.target.value) & ~1)),
                     })
                   }
-                  className="w-full rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200"
+                  className="w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--card-bg)] px-2 py-1 tabular-nums text-[var(--text-primary)]"
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[11px] text-zinc-400">Div Color</span>
+                <span className="text-[11px] text-[var(--text-secondary)]">Div Color</span>
                 <input
                   type="color"
                   value={layoutConfig.divider_color}
                   onChange={(e) =>
                     onChange({ ...layoutConfig, divider_color: e.target.value })
                   }
-                  className="h-7 w-full rounded border border-zinc-700 bg-zinc-900 p-0.5"
+                  className="h-7 w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--card-bg)] p-0.5"
                 />
               </label>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-[11px]">
-            <label className="flex items-center justify-between rounded border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5">
-              <span className="text-amber-300">Top Fit</span>
+            <label className="flex items-center justify-between rounded-[4px] border border-[var(--stroke-default)] bg-[var(--card-bg)] px-2.5 py-1.5">
+              <span style={{ color: "var(--accent-primary)" }}>Top Fit</span>
               <select
                 value={layoutConfig.top_fit}
                 onChange={(e) =>
                   onChange({ ...layoutConfig, top_fit: e.target.value as FitMode })
                 }
-                className="bg-transparent text-zinc-100 focus:outline-none"
+                className="bg-transparent text-[var(--text-primary)] focus:outline-none"
               >
-                <option value="cover" className="bg-zinc-900">Cover (Fill)</option>
-                <option value="contain" className="bg-zinc-900">Contain (Full Cam)</option>
+                <option value="cover" className="bg-[var(--card-bg)]">Cover (Fill)</option>
+                <option value="contain" className="bg-[var(--card-bg)]">Contain (Full Cam)</option>
               </select>
             </label>
-            <label className="flex items-center justify-between rounded border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5">
-              <span className="text-sky-300">Bottom Fit</span>
+            <label className="flex items-center justify-between rounded-[4px] border border-[var(--stroke-default)] bg-[var(--card-bg)] px-2.5 py-1.5">
+              <span style={{ color: "var(--status-info)" }}>Bottom Fit</span>
               <select
                 value={layoutConfig.bottom_fit}
                 onChange={(e) =>
                   onChange({ ...layoutConfig, bottom_fit: e.target.value as FitMode })
                 }
-                className="bg-transparent text-zinc-100 focus:outline-none"
+                className="bg-transparent text-[var(--text-primary)] focus:outline-none"
               >
-                <option value="cover" className="bg-zinc-900">Cover (Fill)</option>
-                <option value="contain" className="bg-zinc-900">Contain (Fit All)</option>
+                <option value="cover" className="bg-[var(--card-bg)]">Cover (Fill)</option>
+                <option value="contain" className="bg-[var(--card-bg)]">Contain (Fit All)</option>
               </select>
             </label>
           </div>
@@ -467,31 +466,35 @@ export function DualCropEditor({
       )}
 
       {layoutConfig.mode === "auto_facetrack" && (
-        <div className="space-y-2.5 rounded-lg border border-emerald-800/60 bg-emerald-950/20 p-3">
+        <div
+          style={{
+            backgroundColor: "var(--status-success-bg)",
+            borderColor: "var(--status-success-border)",
+          }}
+          className="space-y-2.5 rounded-[6px] border p-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
+            <div
+              className="flex items-center gap-1.5 font-semibold"
+              style={{ color: "var(--status-success)" }}
+            >
               <Users className="h-4 w-4" />
               Follow the Speaker (Active Speaker Framing)
             </div>
-            <div className="flex items-center gap-1 rounded bg-zinc-950 p-0.5 border border-zinc-800">
-              {(["smooth", "cut"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => onChange({ ...layoutConfig, speaker_switch_mode: mode })}
-                  className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                    (layoutConfig.speaker_switch_mode ?? "smooth") === mode
-                      ? "bg-emerald-500 text-zinc-950"
-                      : "text-zinc-400 hover:text-zinc-200"
-                  }`}
-                >
-                  {mode === "smooth" ? "Smooth Pan" : "Podcast Cut"}
-                </button>
-              ))}
-            </div>
+            <SelectorBar
+              size="sm"
+              value={layoutConfig.speaker_switch_mode ?? "smooth"}
+              onChange={(mode) =>
+                onChange({ ...layoutConfig, speaker_switch_mode: mode as "smooth" | "cut" })
+              }
+              items={[
+                { id: "smooth", label: "Smooth Pan" },
+                { id: "cut", label: "Podcast Cut" },
+              ]}
+            />
           </div>
 
-          <p className="text-[11px] text-zinc-400">
+          <p className="text-[11px] text-[var(--text-secondary)]">
             Uses AI face &amp; mouth-landmark detection (YuNet ONNX, with skin-tone fallback) to pan
             or cut the 9:16 frame to whichever person is speaking.
           </p>
@@ -517,33 +520,43 @@ export function DualCropEditor({
                   )
                   .finally(() => setAnalyzingSpeaker(false));
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-40"
+              style={{
+                backgroundColor: "var(--status-success)",
+                color: "#09090b",
+              }}
+              className="inline-flex items-center gap-1.5 rounded-[4px] px-3 py-1.5 font-semibold hover:opacity-90 disabled:opacity-40"
             >
               <ScanFace className="h-3.5 w-3.5" />
               {analyzingSpeaker ? "Analyzing Speakers..." : "Analyze Active Speaker"}
             </button>
 
-            {speakerInfo && <span className="text-emerald-300">{speakerInfo}</span>}
+            {speakerInfo && (
+              <span style={{ color: "var(--status-success)" }}>{speakerInfo}</span>
+            )}
             {!speakerInfo &&
               layoutConfig.speaker_track &&
               layoutConfig.speaker_track.length > 0 && (
-                <span className="text-zinc-400">
+                <span className="text-[var(--text-secondary)]">
                   {layoutConfig.speaker_track.length} cached speaker keyframes ready
                 </span>
               )}
           </div>
-          {speakerErr && <p className="text-[11px] text-red-400">{speakerErr}</p>}
+          {speakerErr && <InfoBar severity="error">{speakerErr}</InfoBar>}
         </div>
       )}
 
       {/* Bulk Apply & Channel Presets */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--stroke-divider)] pt-3">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={totalClipCount === 0}
             onClick={() => void handleBulk("all")}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
+            style={{
+              backgroundColor: "var(--accent-primary)",
+              color: "var(--accent-text)",
+            }}
+            className="inline-flex items-center gap-1.5 rounded-[4px] px-3 py-1.5 font-semibold hover:opacity-90 disabled:opacity-40"
           >
             <CopyCheck className="h-3.5 w-3.5" />
             Apply Layout to All ({totalClipCount})
@@ -552,12 +565,19 @@ export function DualCropEditor({
             <button
               type="button"
               onClick={() => void handleBulk("selected")}
-              className="rounded-lg border border-amber-500/60 bg-amber-500/15 px-2.5 py-1.5 font-medium text-amber-200 hover:bg-amber-500/25"
+              style={{
+                backgroundColor: "var(--accent-subtle)",
+                borderColor: "var(--accent-border)",
+                color: "var(--accent-primary)",
+              }}
+              className="rounded-[4px] border px-2.5 py-1.5 font-medium hover:opacity-90"
             >
               Apply to Selected ({selectedClipCount})
             </button>
           )}
-          {bulkStatus && <span className="text-emerald-400">{bulkStatus}</span>}
+          {bulkStatus && (
+            <span style={{ color: "var(--status-success)" }}>{bulkStatus}</span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -566,13 +586,13 @@ export function DualCropEditor({
             value={presetName}
             onChange={(e) => setPresetName(e.target.value)}
             placeholder="Preset name..."
-            className="w-32 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-200"
+            className="w-32 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2 py-1 text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
           <button
             type="button"
             disabled={!presetName.trim()}
             onClick={() => void handleSavePreset()}
-            className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-1 text-[var(--text-primary)] hover:bg-[var(--control-hover)] disabled:opacity-40"
           >
             <BookmarkPlus className="h-3.5 w-3.5" />
             Save
@@ -582,16 +602,16 @@ export function DualCropEditor({
 
       {presets.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-zinc-500">Presets:</span>
+          <span className="text-[11px] text-[var(--text-tertiary)]">Presets:</span>
           {presets.map((p) => (
             <span
               key={p.id}
-              className="inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-zinc-950 pl-2.5 pr-1 py-0.5 text-[11px]"
+              className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] py-0.5 pl-2.5 pr-1 text-[11px]"
             >
               <button
                 type="button"
                 onClick={() => onChange(p.layout_config)}
-                className="text-zinc-200 hover:text-amber-300"
+                className="text-[var(--text-primary)] hover:text-[var(--accent-primary)]"
               >
                 {p.name}
               </button>
@@ -599,7 +619,7 @@ export function DualCropEditor({
                 type="button"
                 title="Delete preset"
                 onClick={() => void onDeletePreset(p.id)}
-                className="rounded-full p-0.5 text-zinc-500 hover:text-red-400"
+                className="rounded-[3px] p-0.5 text-[var(--text-tertiary)] hover:text-[var(--status-error)]"
               >
                 <Trash2 className="h-3 w-3" />
               </button>

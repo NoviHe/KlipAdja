@@ -1,7 +1,18 @@
-import { useState, useEffect, useRef } from "react";
-import { X, FolderOpen, Save, Upload, PlugZap, CheckCircle2, AlertTriangle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Cpu,
+  FolderOpen,
+  PlugZap,
+  Save,
+  Sparkles,
+  Stamp,
+  Terminal,
+  Upload,
+  X,
+} from "lucide-react";
 import type { AppSettings, SystemProbe, WatermarkConfig } from "../types/api";
 import { api } from "../api/client";
+import { Expander, InfoBar, SettingsCard, ToggleSwitch } from "./ui";
 
 const DEFAULT_WATERMARK: WatermarkConfig = {
   enabled: false,
@@ -43,6 +54,15 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
     setErr(null);
   }, [settings, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -60,107 +80,140 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 overflow-y-auto">
-      <div className="w-full max-w-xl rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl my-auto">
-        <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
-          <h2 className="text-sm font-semibold text-zinc-100">
-            Tool Paths, Whisper &amp; LLM Settings
-          </h2>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md"
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-[8px] border border-[var(--stroke-strong)] bg-[var(--layer-default)] shadow-2xl"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-[var(--stroke-divider)] bg-[var(--layer-alt)] px-5 py-3.5">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Tool Paths, Whisper &amp; LLM Settings
+            </h2>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Configure portable binaries, Whisper model, AI highlight provider, and default
+              watermark.
+            </p>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+            aria-label="Close Settings"
+            className="rounded-[4px] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--control-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5 text-xs">
-          <div className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-3 text-zinc-300 space-y-1">
-            <div className="flex items-center gap-1.5 font-semibold text-amber-300">
-              <FolderOpen className="h-3.5 w-3.5" />
-              Portable Tool &amp; Model Folders
-            </div>
-            <p className="text-zinc-400">
-              Binaries auto-resolve from <code className="text-zinc-200">{probe?.bin_dir ?? "bin/"}</code> or{" "}
-              <code className="text-zinc-200">PATH</code>. GGML Whisper models live in{" "}
-              <code className="text-zinc-200">{probe?.data_dir ?? "data"}\models</code>.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {(
-              [
-                ["ffmpeg_path", "ffmpeg.exe Override"],
-                ["ffprobe_path", "ffprobe.exe Override"],
-                ["yt_dlp_path", "yt-dlp.exe Override"],
-                ["whisper_cli_path", "whisper-cli.exe Override"],
-              ] as const
-            ).map(([key, label]) => (
-              <label key={key} className="block space-y-1">
-                <span className="text-zinc-300 font-medium">{label}</span>
-                <input
-                  type="text"
-                  value={form[key]}
-                  onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
-                  placeholder="Auto (bin/ or PATH)"
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
-                />
-              </label>
-            ))}
-
-            <label className="block space-y-1">
-              <span className="text-zinc-300 font-medium">Whisper GGML Model</span>
-              {probe && probe.whisper_models.length > 0 ? (
-                <select
-                  value={
-                    probe.whisper_models.includes(form.whisper_model)
-                      ? form.whisper_model
-                      : probe.whisper_models[0]
-                  }
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, whisper_model: e.target.value }))
-                  }
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 focus:border-amber-500 focus:outline-none"
-                >
-                  {probe.whisper_models.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={form.whisper_model}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, whisper_model: e.target.value }))
-                  }
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 focus:border-amber-500 focus:outline-none"
-                />
-              )}
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-zinc-300 font-medium">Default Output FPS</span>
-              <select
-                value={form.default_fps}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, default_fps: Number(e.target.value) }))
-                }
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 focus:border-amber-500 focus:outline-none"
-              >
-                <option value={30}>30 fps</option>
-                <option value={60}>60 fps</option>
-              </select>
-            </label>
-          </div>
-
-          <div className="border-t border-zinc-800 pt-3 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-zinc-200">
-                Highlight Discovery LLM (Optional)
+        {/* Scrollable Content */}
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-5 text-xs">
+          <InfoBar severity="info" title="Portable Tool & Model Folders">
+            <div className="flex items-center gap-1.5">
+              <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Binaries auto-resolve from{" "}
+                <code className="text-[var(--text-primary)]">{probe?.bin_dir ?? "bin/"}</code> or{" "}
+                <code className="text-[var(--text-primary)]">PATH</code>. GGML Whisper models live
+                in{" "}
+                <code className="text-[var(--text-primary)]">
+                  {probe?.data_dir ?? "data"}\models
+                </code>
+                .
               </span>
+            </div>
+          </InfoBar>
+
+          <Expander
+            title="Binary Overrides & Whisper Engine"
+            subtitle="Auto-detected from bin/ or system PATH unless overridden"
+            icon={<Terminal className="h-4 w-4" />}
+            defaultOpen={true}
+          >
+            <div className="space-y-2">
+              {(
+                [
+                  ["ffmpeg_path", "ffmpeg.exe Override", "Video transcoding & 9:16 render"],
+                  ["ffprobe_path", "ffprobe.exe Override", "Media dimension & FPS inspection"],
+                  ["yt_dlp_path", "yt-dlp.exe Override", "YouTube VOD ingest downloader"],
+                  ["whisper_cli_path", "whisper-cli.exe Override", "Local CUDA/CPU speech-to-text"],
+                ] as const
+              ).map(([key, title, desc]) => (
+                <SettingsCard key={key} title={title} description={desc}>
+                  <input
+                    type="text"
+                    value={form[key]}
+                    onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
+                    placeholder="Auto (bin/ or PATH)"
+                    className="w-56 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                  />
+                </SettingsCard>
+              ))}
+
+              <SettingsCard
+                icon={<Cpu className="h-4 w-4" />}
+                title="Whisper GGML Model"
+                description="Model file in data/models/"
+              >
+                {probe && probe.whisper_models.length > 0 ? (
+                  <select
+                    value={
+                      probe.whisper_models.includes(form.whisper_model)
+                        ? form.whisper_model
+                        : probe.whisper_models[0]
+                    }
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, whisper_model: e.target.value }))
+                    }
+                    className="w-56 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                  >
+                    {probe.whisper_models.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={form.whisper_model}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, whisper_model: e.target.value }))
+                    }
+                    className="w-56 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                  />
+                )}
+              </SettingsCard>
+
+              <SettingsCard
+                title="Default Output FPS"
+                description="Frame rate for newly created clips"
+              >
+                <select
+                  value={form.default_fps}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, default_fps: Number(e.target.value) }))
+                  }
+                  className="w-36 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                >
+                  <option value={30}>30 fps</option>
+                  <option value={60}>60 fps</option>
+                </select>
+              </SettingsCard>
+            </div>
+          </Expander>
+
+          <Expander
+            title="Highlight Discovery LLM (Optional)"
+            subtitle={`Provider: ${form.llm_provider}`}
+            icon={<Sparkles className="h-4 w-4" />}
+            defaultOpen={true}
+            headerAction={
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -173,7 +226,7 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
                       llm_model: "gemini-3.8-flash",
                     }));
                   }}
-                  className="rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700"
+                  className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)]"
                 >
                   Use Gemini Preset
                 </button>
@@ -181,53 +234,57 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
                   type="button"
                   disabled={testingLlm || form.llm_provider === "heuristic"}
                   onClick={() => {
-                  setTestingLlm(true);
-                  setLlmTestResult(null);
-                  void api
-                    .testLlmConnection({
-                      llm_provider: form.llm_provider,
-                      llm_base_url: form.llm_base_url,
-                      llm_model: form.llm_model,
-                      llm_api_key: form.llm_api_key,
-                    })
-                    .then((res) => setLlmTestResult(res))
-                    .catch((e) =>
-                      setLlmTestResult({
-                        ok: false,
-                        status_code: null,
-                        latency_ms: 0,
-                        reply_preview: null,
-                        error: e instanceof Error ? e.message : "Test request failed",
+                    setTestingLlm(true);
+                    setLlmTestResult(null);
+                    void api
+                      .testLlmConnection({
+                        llm_provider: form.llm_provider,
+                        llm_base_url: form.llm_base_url,
+                        llm_model: form.llm_model,
+                        llm_api_key: form.llm_api_key,
                       })
-                    )
-                    .finally(() => setTestingLlm(false));
-                }}
-                className="inline-flex items-center gap-1 rounded border border-sky-500/60 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
-              >
-                <PlugZap className="h-3.5 w-3.5" />
-                {testingLlm ? "Testing..." : "Test BYOK / LLM"}
-              </button>
+                      .then((res) => setLlmTestResult(res))
+                      .catch((e) =>
+                        setLlmTestResult({
+                          ok: false,
+                          status_code: null,
+                          latency_ms: 0,
+                          reply_preview: null,
+                          error: e instanceof Error ? e.message : "Test request failed",
+                        })
+                      )
+                      .finally(() => setTestingLlm(false));
+                  }}
+                  style={{
+                    backgroundColor: "var(--status-info-bg)",
+                    borderColor: "var(--status-info-border)",
+                    color: "var(--status-info)",
+                  }}
+                  className="inline-flex items-center gap-1 rounded-[4px] border px-2.5 py-1 text-[11px] font-medium hover:opacity-90 disabled:opacity-40"
+                >
+                  <PlugZap className="h-3.5 w-3.5" />
+                  {testingLlm ? "Testing..." : "Test BYOK / LLM"}
+                </button>
               </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block space-y-1">
-                <span className="text-zinc-300 font-medium">Default Provider</span>
+            }
+          >
+            <div className="space-y-2">
+              <SettingsCard title="Default Provider" description="Discovery scoring engine">
                 <select
                   value={form.llm_provider}
                   onChange={(e) => {
                     setLlmTestResult(null);
                     setForm((prev) => ({ ...prev, llm_provider: e.target.value }));
                   }}
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 focus:border-amber-500 focus:outline-none"
+                  className="w-60 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 >
                   <option value="heuristic">Offline Heuristic / Heatmap (Free)</option>
                   <option value="ollama">Local Ollama (OpenAI-compat)</option>
                   <option value="openai_compat">BYOK OpenAI-Compatible API</option>
                 </select>
-              </label>
+              </SettingsCard>
 
-              <label className="block space-y-1">
-                <span className="text-zinc-300 font-medium">LLM Model</span>
+              <SettingsCard title="LLM Model" description="Model ID sent to endpoint">
                 <input
                   type="text"
                   value={form.llm_model}
@@ -236,12 +293,11 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
                     setForm((prev) => ({ ...prev, llm_model: e.target.value }));
                   }}
                   placeholder="llama3.1:8b / gemini-3.8-flash"
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 focus:border-amber-500 focus:outline-none"
+                  className="w-60 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
-              </label>
+              </SettingsCard>
 
-              <label className="block space-y-1 sm:col-span-2">
-                <span className="text-zinc-300 font-medium">LLM Base URL</span>
+              <SettingsCard title="LLM Base URL" description="OpenAI-compatible /v1 endpoint">
                 <input
                   type="text"
                   value={form.llm_base_url}
@@ -250,12 +306,14 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
                     setForm((prev) => ({ ...prev, llm_base_url: e.target.value }));
                   }}
                   placeholder="http://127.0.0.1:11434/v1"
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 focus:border-amber-500 focus:outline-none"
+                  className="w-60 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
-              </label>
+              </SettingsCard>
 
-              <label className="block space-y-1 sm:col-span-2">
-                <span className="text-zinc-300 font-medium">API Key (leave blank for Ollama)</span>
+              <SettingsCard
+                title="API Key"
+                description="Leave blank for local Ollama"
+              >
                 <input
                   type="password"
                   value={form.llm_api_key}
@@ -264,174 +322,188 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
                     setForm((prev) => ({ ...prev, llm_api_key: e.target.value }));
                   }}
                   placeholder="sk-..."
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 focus:border-amber-500 focus:outline-none"
+                  className="w-60 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
-              </label>
+              </SettingsCard>
+
+              {llmTestResult && (
+                <InfoBar
+                  severity={llmTestResult.ok ? "success" : "error"}
+                  title={
+                    llmTestResult.ok
+                      ? `Connected (${llmTestResult.latency_ms}ms)`
+                      : `Connection Failed${llmTestResult.status_code ? ` (HTTP ${llmTestResult.status_code})` : ""}`
+                  }
+                >
+                  <span className="break-words">
+                    {llmTestResult.ok
+                      ? llmTestResult.reply_preview ?? "OK"
+                      : llmTestResult.error ?? "Unknown error"}
+                  </span>
+                </InfoBar>
+              )}
             </div>
-            {llmTestResult && (
-              <div
-                className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] ${
-                  llmTestResult.ok
-                    ? "border-emerald-800/70 bg-emerald-950/50 text-emerald-300"
-                    : "border-red-800/70 bg-red-950/50 text-red-300"
-                }`}
+          </Expander>
+
+          <Expander
+            title="Default Watermark (All New Clips)"
+            subtitle={wm.enabled ? `${wm.kind} • ${wm.position}` : "Disabled"}
+            icon={<Stamp className="h-4 w-4" />}
+            defaultOpen={true}
+          >
+            <div className="space-y-2.5">
+              <SettingsCard
+                title="Enable Default Watermark"
+                description="Automatically applied to newly discovered/created clips"
               >
-                {llmTestResult.ok ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                )}
-                <div className="min-w-0 break-words">
-                  {llmTestResult.ok
-                    ? `Connected (${llmTestResult.latency_ms}ms): ${llmTestResult.reply_preview ?? "OK"}`
-                    : `Failed${llmTestResult.status_code ? ` (HTTP ${llmTestResult.status_code})` : ""}: ${llmTestResult.error ?? "Unknown error"}`}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-zinc-800 pt-3 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-zinc-200">Default Watermark (All New Clips)</span>
-              <label className="inline-flex items-center gap-1.5 text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
+                <ToggleSwitch
                   checked={wm.enabled}
-                  onChange={(e) =>
+                  onChange={(checked) =>
                     setForm((prev) => ({
                       ...prev,
-                      default_watermark: { ...wm, enabled: e.target.checked },
+                      default_watermark: { ...wm, enabled: checked },
                     }))
                   }
-                  className="accent-amber-500"
                 />
-                Enabled
-              </label>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <label className="space-y-1">
-                <span className="text-zinc-300 font-medium">Mode</span>
-                <select
-                  value={wm.kind}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      default_watermark: { ...wm, kind: e.target.value },
-                    }))
-                  }
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
-                >
-                  <option value="text">Text Handle</option>
-                  <option value="image">Logo PNG</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-zinc-300 font-medium">Position</span>
-                <select
-                  value={wm.position}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      default_watermark: { ...wm, position: e.target.value },
-                    }))
-                  }
-                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
-                >
-                  <option value="top_right">Top-Right</option>
-                  <option value="top_left">Top-Left</option>
-                  <option value="bottom_right">Bottom-Right</option>
-                  <option value="bottom_left">Bottom-Left</option>
-                  <option value="center">Center</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-zinc-300 font-medium">
-                  Opacity ({Math.round(wm.opacity * 100)}%)
-                </span>
-                <input
-                  type="range"
-                  min={0.1}
-                  max={1.0}
-                  step={0.05}
-                  value={wm.opacity}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      default_watermark: { ...wm, opacity: Number(e.target.value) },
-                    }))
-                  }
-                  className="w-full accent-amber-500"
-                />
-              </label>
-            </div>
-            {wm.kind === "text" ? (
-              <input
-                type="text"
-                value={wm.text}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    default_watermark: { ...wm, text: e.target.value },
-                  }))
-                }
-                placeholder="@KlipAdja"
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-zinc-100"
-              />
-            ) : (
-              <div className="flex items-center justify-between gap-2">
-                <input
-                  ref={wmFileRef}
-                  type="file"
-                  accept="image/png,image/webp,image/jpeg"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      void api
-                        .uploadWatermarkImage(f)
-                        .then((r) => setForm(r.settings))
-                        .catch((err2) =>
-                          setErr(err2 instanceof Error ? err2.message : "Upload failed")
-                        );
+              </SettingsCard>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <label className="space-y-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Mode</span>
+                  <select
+                    value={wm.kind}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        default_watermark: { ...wm, kind: e.target.value },
+                      }))
                     }
-                  }}
-                />
-                <span className="truncate text-zinc-400">
-                  {wm.image_path || "No logo PNG uploaded yet"}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => wmFileRef.current?.click()}
-                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-zinc-200 hover:bg-zinc-700"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  Upload Logo
-                </button>
+                    className="w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-[var(--text-primary)]"
+                  >
+                    <option value="text">Text Handle</option>
+                    <option value="image">Logo PNG</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Position</span>
+                  <select
+                    value={wm.position}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        default_watermark: { ...wm, position: e.target.value },
+                      }))
+                    }
+                    className="w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-[var(--text-primary)]"
+                  >
+                    <option value="top_right">Top-Right</option>
+                    <option value="top_left">Top-Left</option>
+                    <option value="bottom_right">Bottom-Right</option>
+                    <option value="bottom_left">Bottom-Left</option>
+                    <option value="center">Center</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] tabular-nums text-[var(--text-secondary)]">
+                    Opacity ({Math.round(wm.opacity * 100)}%)
+                  </span>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1.0}
+                    step={0.05}
+                    value={wm.opacity}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        default_watermark: { ...wm, opacity: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-amber-500"
+                  />
+                </label>
               </div>
-            )}
-          </div>
 
-          {err && <p className="text-red-400">{err}</p>}
+              {wm.kind === "text" ? (
+                <input
+                  type="text"
+                  value={wm.text}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      default_watermark: { ...wm, text: e.target.value },
+                    }))
+                  }
+                  placeholder="@KlipAdja"
+                  className="w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-3 py-1.5 text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                />
+              ) : (
+                <div className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--stroke-divider)] bg-[var(--layer-default)] p-2.5">
+                  <input
+                    ref={wmFileRef}
+                    type="file"
+                    accept="image/png,image/webp,image/jpeg"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        void api
+                          .uploadWatermarkImage(f)
+                          .then((r) => setForm(r.settings))
+                          .catch((err2) =>
+                            setErr(err2 instanceof Error ? err2.message : "Upload failed")
+                          );
+                      }
+                    }}
+                  />
+                  <span className="truncate text-[var(--text-secondary)]">
+                    {wm.image_path || "No logo PNG uploaded yet"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => wmFileRef.current?.click()}
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-1 text-[var(--text-primary)] hover:bg-[var(--control-hover)]"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Upload Logo
+                  </button>
+                </div>
+              )}
+            </div>
+          </Expander>
+        </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+        {/* Sticky Footer */}
+        <div className="space-y-2 border-t border-[var(--stroke-divider)] bg-[var(--layer-alt)] px-5 py-3">
+          {err && (
+            <InfoBar severity="error" onDismiss={() => setErr(null)}>
+              {err}
+            </InfoBar>
+          )}
+
+          <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-zinc-700 bg-zinc-800 px-3.5 py-2 text-zinc-300 hover:bg-zinc-700"
+              className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+              style={{
+                backgroundColor: "var(--accent-primary)",
+                color: "var(--accent-text)",
+              }}
+              className="inline-flex items-center gap-1.5 rounded-[4px] px-3.5 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               {saving ? "Saving..." : "Save Settings"}
             </button>
           </div>
-        </form>
-      </div>
+        </div>
+      </form>
     </div>
   );
 }

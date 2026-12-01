@@ -33,18 +33,30 @@ export function RenderQueuePanel({
   };
 
   return (
-    <section className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 space-y-2.5 text-xs">
+    <section className="space-y-2.5 rounded-[8px] border border-[var(--stroke-default)] bg-[var(--card-bg)] p-3 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-zinc-200">
-          <Film className="h-4 w-4 text-emerald-400" />
-          Export Queue {activeRenderCount > 0 ? `(${activeRenderCount} active)` : ""}
+        <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-[var(--text-primary)]">
+          <Film
+            className="h-4 w-4"
+            style={{ color: "var(--status-success)" }}
+          />
+          <span>
+            Export Queue {activeRenderCount > 0 ? `(${activeRenderCount} active)` : ""}
+          </span>
         </div>
         <span
-          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-            nvencAvailable
-              ? "bg-emerald-500/15 text-emerald-300"
-              : "bg-zinc-800 text-zinc-400"
-          }`}
+          style={{
+            backgroundColor: nvencAvailable
+              ? "var(--status-success-bg)"
+              : "var(--control-bg)",
+            color: nvencAvailable
+              ? "var(--status-success)"
+              : "var(--text-secondary)",
+            borderColor: nvencAvailable
+              ? "var(--status-success-border)"
+              : "var(--stroke-default)",
+          }}
+          className="rounded-[3px] border px-1.5 py-0.5 text-[10px] font-semibold"
         >
           {nvencAvailable ? "NVENC" : "x264"}
         </span>
@@ -55,7 +67,11 @@ export function RenderQueuePanel({
           type="button"
           disabled={!projectId || totalCount === 0 || enqueueing}
           onClick={() => void triggerEnqueue(null)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-40"
+          style={{
+            backgroundColor: "var(--status-success)",
+            color: "#09090b",
+          }}
+          className="inline-flex items-center justify-center gap-1.5 rounded-[4px] px-3 py-1.5 font-semibold transition-opacity hover:opacity-90 disabled:opacity-40"
         >
           <Play className="h-3.5 w-3.5" />
           Render All Clips ({totalCount})
@@ -66,7 +82,7 @@ export function RenderQueuePanel({
             type="button"
             disabled={!projectId || !activeClipId || enqueueing}
             onClick={() => activeClipId && void triggerEnqueue([activeClipId])}
-            className="rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
+            className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)] disabled:opacity-40"
           >
             Render Active
           </button>
@@ -74,7 +90,7 @@ export function RenderQueuePanel({
             type="button"
             disabled={!projectId || selectedClipIds.length === 0 || enqueueing}
             onClick={() => void triggerEnqueue(selectedClipIds)}
-            className="rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
+            className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)] disabled:opacity-40"
           >
             Render Selected ({selectedClipIds.length})
           </button>

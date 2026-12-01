@@ -7,3 +7,4 @@ bin/*.dll
 *.db
 *.db-wal
 *.db-shm
+docs/ui-redesign/
