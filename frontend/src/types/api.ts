@@ -26,6 +26,36 @@ export interface SystemProbe {
   data_dir: string;
 }
 
+export interface ToolUpdateItem {
+  id: string;
+  name: string;
+  installed: boolean;
+  installed_version: string | null;
+  latest_version: string | null;
+  update_available: boolean;
+  download_url: string | null;
+  asset_name: string | null;
+  size_bytes: number | null;
+  error: string | null;
+}
+
+export interface ToolsUpdateCheckResponse {
+  checked_at: string;
+  tools: ToolUpdateItem[];
+  missing_required: string[];
+  updates_available: string[];
+}
+
+export interface ToolDownloadProgress {
+  id: string;
+  status: "downloading" | "extracting" | "done" | "error" | string;
+  progress: number;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  message: string | null;
+  error: string | null;
+}
+
 export interface AppSettings {
   ffmpeg_path: string;
   ffprobe_path: string;

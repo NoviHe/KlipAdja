@@ -645,11 +645,11 @@ impl Default for WatermarkConfig {
 }
 
 fn default_style_preset() -> String {
-    "hormozi_bold".to_string()
+    "tiktok_viral".to_string()
 }
 
 fn default_animation_mode() -> String {
-    "pop".to_string()
+    "none".to_string()
 }
 
 fn default_box_color() -> String {
@@ -657,7 +657,7 @@ fn default_box_color() -> String {
 }
 
 fn default_shadow_depth() -> u32 {
-    3
+    2
 }
 
 fn default_reveal_mode() -> String {
@@ -707,14 +707,14 @@ impl Default for CaptionConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            font_family: "Montserrat".to_string(),
-            font_size: 68,
+            font_family: "THE BOLD FONT (FREE VERSION)".to_string(),
+            font_size: 60,
             primary_color: "#FFFFFF".to_string(),
-            highlight_color: "#FFE600".to_string(),
+            highlight_color: "#FFD000".to_string(),
             outline_color: "#000000".to_string(),
-            outline_width: 6,
+            outline_width: 3,
             active_scale_pct: 112,
-            y_percent: 72,
+            y_percent: 70,
             max_words_per_line: 3,
             uppercase: true,
             style_preset: default_style_preset(),

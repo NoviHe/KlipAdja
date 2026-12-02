@@ -148,6 +148,39 @@ fn emit_job(
     });
 }
 
+pub(crate) fn build_anthropic_messages_url(base_url: &str) -> String {
+    let clean = base_url.trim().trim_end_matches('/');
+    if clean.is_empty() {
+        "https://api.anthropic.com/v1/messages".to_string()
+    } else if clean.ends_with("/messages") {
+        clean.to_string()
+    } else if clean.ends_with("/v1") {
+        format!("{clean}/messages")
+    } else {
+        format!("{clean}/v1/messages")
+    }
+}
+
+pub(crate) fn extract_anthropic_text(body: &Value) -> Option<String> {
+    let parts = body["content"].as_array()?;
+    let joined: String = parts
+        .iter()
+        .filter(|p| {
+            p["type"]
+                .as_str()
+                .is_none_or(|t| t.eq_ignore_ascii_case("text"))
+        })
+        .filter_map(|p| p["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let trimmed = joined.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
 fn extract_choice_text(body: &Value) -> Option<String> {
     let msg = &body["choices"][0]["message"];
     if let Some(s) = msg["content"].as_str() {
@@ -176,35 +209,60 @@ fn extract_choice_text(body: &Value) -> Option<String> {
 
 async fn query_llm_window(
     client: &reqwest::Client,
+    provider: &str,
     base_url: &str,
     model: &str,
     api_key: &str,
     system_prompt: &str,
     user_prompt: &str,
 ) -> anyhow::Result<String> {
-    let clean_base = base_url.trim().trim_end_matches('/');
-    let url = format!("{clean_base}/chat/completions");
+    let is_anthropic = provider.trim().eq_ignore_ascii_case("anthropic");
 
-    let mut payload = json!({
-        "model": model,
-        "temperature": 0.35,
-        "messages": [
-            { "role": "system", "content": system_prompt },
-            { "role": "user", "content": user_prompt }
-        ]
-    });
-    if clean_base
-        .to_ascii_lowercase()
-        .contains("generativelanguage.googleapis.com")
-        || model.trim().to_ascii_lowercase().starts_with("gemini-")
-    {
-        payload["reasoning_effort"] = json!("low");
-    }
+    let req = if is_anthropic {
+        let url = build_anthropic_messages_url(base_url);
+        let payload = json!({
+            "model": model,
+            "max_tokens": 4096,
+            "temperature": 0.35,
+            "system": system_prompt,
+            "messages": [
+                { "role": "user", "content": user_prompt }
+            ]
+        });
+        let mut r = client
+            .post(url)
+            .header("anthropic-version", "2023-06-01")
+            .json(&payload);
+        if !api_key.trim().is_empty() {
+            r = r.header("x-api-key", api_key.trim());
+        }
+        r
+    } else {
+        let clean_base = base_url.trim().trim_end_matches('/');
+        let url = format!("{clean_base}/chat/completions");
 
-    let mut req = client.post(url).json(&payload);
-    if !api_key.trim().is_empty() {
-        req = req.bearer_auth(api_key.trim());
-    }
+        let mut payload = json!({
+            "model": model,
+            "temperature": 0.35,
+            "messages": [
+                { "role": "system", "content": system_prompt },
+                { "role": "user", "content": user_prompt }
+            ]
+        });
+        if clean_base
+            .to_ascii_lowercase()
+            .contains("generativelanguage.googleapis.com")
+            || model.trim().to_ascii_lowercase().starts_with("gemini-")
+        {
+            payload["reasoning_effort"] = json!("low");
+        }
+
+        let mut r = client.post(url).json(&payload);
+        if !api_key.trim().is_empty() {
+            r = r.bearer_auth(api_key.trim());
+        }
+        r
+    };
 
     let resp = req.send().await.map_err(|e| anyhow::anyhow!("{e:#}"))?;
     let status = resp.status();
@@ -215,8 +273,14 @@ async fn query_llm_window(
     }
     let body: Value = serde_json::from_str(&raw_body)
         .map_err(|e| anyhow::anyhow!("Invalid JSON envelope from LLM: {e}"))?;
-    extract_choice_text(&body)
-        .ok_or_else(|| anyhow::anyhow!("Missing choices[0].message.content in LLM response"))
+    if is_anthropic {
+        extract_anthropic_text(&body)
+            .or_else(|| extract_choice_text(&body))
+            .ok_or_else(|| anyhow::anyhow!("Missing content text in Anthropic response"))
+    } else {
+        extract_choice_text(&body)
+            .ok_or_else(|| anyhow::anyhow!("Missing choices[0].message.content in LLM response"))
+    }
 }
 
 pub async fn run_highlight_discovery(
@@ -397,6 +461,7 @@ pub async fn run_highlight_discovery(
                 );
                 match query_llm_window(
                     &client,
+                    &opts.provider,
                     &settings_snapshot.llm_base_url,
                     &settings_snapshot.llm_model,
                     &settings_snapshot.llm_api_key,
@@ -626,4 +691,48 @@ pub async fn run_highlight_discovery(
         Some(&summary_msg),
         None,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_anthropic_messages_url, extract_anthropic_text};
+    use serde_json::json;
+
+    #[test]
+    fn builds_anthropic_messages_urls() {
+        assert_eq!(
+            build_anthropic_messages_url(""),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            build_anthropic_messages_url("https://api.anthropic.com"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            build_anthropic_messages_url("https://api.anthropic.com/v1/"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            build_anthropic_messages_url("https://api.anthropic.com/v1/messages"),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            build_anthropic_messages_url("https://proxy.example.com/anthropic"),
+            "https://proxy.example.com/anthropic/v1/messages"
+        );
+    }
+
+    #[test]
+    fn extracts_anthropic_text_blocks_and_skips_thinking() {
+        let body = json!({
+            "content": [
+                { "type": "thinking", "thinking": "internal trace" },
+                { "type": "text", "text": "{\"clips\":[]}" }
+            ]
+        });
+        assert_eq!(
+            extract_anthropic_text(&body),
+            Some("{\"clips\":[]}".to_string())
+        );
+    }
 }

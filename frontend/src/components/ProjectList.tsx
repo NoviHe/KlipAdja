@@ -1,4 +1,5 @@
-import { FolderKanban, Trash2 } from "lucide-react";
+import { FolderKanban, FolderOpen, Trash2 } from "lucide-react";
+import { api } from "../api/client";
 import type { Project } from "../types/api";
 
 interface Props {
@@ -66,18 +67,32 @@ export function ProjectList({ projects, selectedId, onSelect, onDelete }: Props)
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  title="Delete project"
-                  aria-label={`Delete ${p.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void onDelete(p.id);
-                  }}
-                  className="rounded-[4px] p-1 text-[var(--text-tertiary)] opacity-75 transition-colors hover:bg-[var(--status-error-bg)] hover:text-[var(--status-error)] group-hover:opacity-100"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    title="Open render folder"
+                    aria-label={`Open render folder for ${p.title}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void api.openFolder("renders", p.id);
+                    }}
+                    className="rounded-[4px] p-1 text-[var(--text-tertiary)] opacity-75 transition-colors hover:bg-[var(--control-hover)] hover:text-[var(--text-primary)] group-hover:opacity-100"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete project"
+                    aria-label={`Delete ${p.title}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void onDelete(p.id);
+                    }}
+                    className="rounded-[4px] p-1 text-[var(--text-tertiary)] opacity-75 transition-colors hover:bg-[var(--status-error-bg)] hover:text-[var(--status-error)] group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </li>
             );
           })}

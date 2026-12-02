@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  CheckCircle2,
   Cpu,
+  Download,
   FolderOpen,
   PlugZap,
+  RefreshCw,
   Save,
   Sparkles,
   Stamp,
@@ -10,7 +13,14 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import type { AppSettings, SystemProbe, WatermarkConfig } from "../types/api";
+import type {
+  AppSettings,
+  SystemProbe,
+  ToolDownloadProgress,
+  ToolsUpdateCheckResponse,
+  ToolUpdateItem,
+  WatermarkConfig,
+} from "../types/api";
 import { api } from "../api/client";
 import { Expander, InfoBar, SettingsCard, ToggleSwitch } from "./ui";
 
@@ -25,15 +35,74 @@ const DEFAULT_WATERMARK: WatermarkConfig = {
   margin_px: 36,
 };
 
+const MODEL_CATALOG = [
+  {
+    id: "model_whisper_base",
+    label: "Whisper Base Q5",
+    sizeHint: "~57 MB",
+    filename: "ggml-base-q5_1.bin",
+    kind: "whisper" as const,
+  },
+  {
+    id: "model_whisper_small",
+    label: "Whisper Small Q5",
+    sizeHint: "~181 MB",
+    filename: "ggml-small-q5_1.bin",
+    kind: "whisper" as const,
+  },
+  {
+    id: "model_whisper_medium",
+    label: "Whisper Medium Q5",
+    sizeHint: "~514 MB",
+    filename: "ggml-medium-q5_0.bin",
+    kind: "whisper" as const,
+  },
+  {
+    id: "model_whisper_large_v3_turbo",
+    label: "Whisper Large-v3-Turbo Q5",
+    sizeHint: "~547 MB",
+    filename: "ggml-large-v3-turbo-q5_0.bin",
+    kind: "whisper" as const,
+  },
+  {
+    id: "model_face_yunet",
+    label: "YuNet Face Detection ONNX",
+    sizeHint: "0.2 MB",
+    filename: "face_detection_yunet_2023mar.onnx",
+    kind: "face" as const,
+  },
+];
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 interface Props {
   open: boolean;
   settings: AppSettings;
   probe: SystemProbe | null;
+  toolUpdates: ToolsUpdateCheckResponse | null;
+  checkingUpdates: boolean;
+  onCheckToolUpdates: () => Promise<void>;
+  onRefreshProbe: () => Promise<void>;
   onClose: () => void;
   onSave: (next: AppSettings) => Promise<void>;
 }
 
-export function SettingsModal({ open, settings, probe, onClose, onSave }: Props) {
+export function SettingsModal({
+  open,
+  settings,
+  probe,
+  toolUpdates,
+  checkingUpdates,
+  onCheckToolUpdates,
+  onRefreshProbe,
+  onClose,
+  onSave,
+}: Props) {
   const [form, setForm] = useState<AppSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [testingLlm, setTestingLlm] = useState(false);
@@ -44,8 +113,11 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
     reply_preview: string | null;
     error: string | null;
   } | null>(null);
+  const [downloads, setDownloads] = useState<Record<string, ToolDownloadProgress>>({});
+  const [showCustomPaths, setShowCustomPaths] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const wmFileRef = useRef<HTMLInputElement | null>(null);
+  const prevActiveIdsRef = useRef<Set<string>>(new Set());
   const wm: WatermarkConfig = { ...DEFAULT_WATERMARK, ...(form.default_watermark ?? {}) };
 
   useEffect(() => {
@@ -63,7 +135,203 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
+  const pollDownloads = useCallback(async () => {
+    try {
+      const map = await api.getToolDownloads();
+      setDownloads(map);
+
+      const nextActive = new Set<string>();
+      let completedAny = false;
+      for (const [id, item] of Object.entries(map)) {
+        if (item.status === "downloading" || item.status === "extracting") {
+          nextActive.add(id);
+        } else if (item.status === "done" && prevActiveIdsRef.current.has(id)) {
+          completedAny = true;
+        }
+      }
+      prevActiveIdsRef.current = nextActive;
+
+      if (completedAny) {
+        await onRefreshProbe();
+        await onCheckToolUpdates();
+      }
+    } catch {
+      // ignore polling error
+    }
+  }, [onRefreshProbe, onCheckToolUpdates]);
+
+  useEffect(() => {
+    if (!open) return;
+    void pollDownloads();
+  }, [open, pollDownloads]);
+
+  const hasActiveDownloads = Object.values(downloads).some(
+    (d) => d.status === "downloading" || d.status === "extracting"
+  );
+
+  useEffect(() => {
+    if (!open || !hasActiveDownloads) return;
+    const id = window.setInterval(() => {
+      void pollDownloads();
+    }, 600);
+    return () => window.clearInterval(id);
+  }, [open, hasActiveDownloads, pollDownloads]);
+
+  useEffect(() => {
+    if (!probe || probe.whisper_models.length === 0) return;
+    setForm((prev) =>
+      probe.whisper_models.includes(prev.whisper_model)
+        ? prev
+        : { ...prev, whisper_model: probe.whisper_models[0] }
+    );
+  }, [probe]);
+
   if (!open) return null;
+
+  const handleInstall = async (id: string) => {
+    setErr(null);
+    try {
+      const progress = await api.installTool(id);
+      prevActiveIdsRef.current.add(id);
+      setDownloads((prev) => ({ ...prev, [id]: progress }));
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : `Failed to start download for ${id}`);
+    }
+  };
+
+  const handleInstallMissing = async () => {
+    const missingIds: string[] = [];
+    if (!probe?.ffmpeg.available || !probe?.ffprobe.available) missingIds.push("ffmpeg");
+    if (!probe?.yt_dlp.available) missingIds.push("yt_dlp");
+    if (!probe?.whisper_cli.available) missingIds.push("whisper_cli");
+    if (!(probe?.face_models ?? []).includes("face_detection_yunet_2023mar.onnx")) {
+      missingIds.push("model_face_yunet");
+    }
+    for (const id of missingIds) {
+      await handleInstall(id);
+    }
+  };
+
+  const handleBrowse = async (
+    key: "ffmpeg_path" | "ffprobe_path" | "yt_dlp_path" | "whisper_cli_path",
+    title: string
+  ) => {
+    try {
+      const res = await api.pickFile({ title });
+      if (res.path) {
+        setForm((prev) => ({ ...prev, [key]: res.path ?? "" }));
+      }
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Failed to open file picker");
+    }
+  };
+
+  const findUpdateItem = (id: string): ToolUpdateItem | undefined =>
+    toolUpdates?.tools.find((t) => t.id === id);
+
+  const renderProgress = (dl: ToolDownloadProgress | undefined) => {
+    if (!dl) return null;
+    if (dl.status === "error") {
+      return (
+        <div
+          style={{ color: "var(--status-error)" }}
+          className="mt-1.5 text-[11px] break-words"
+        >
+          Error: {dl.error ?? "Download failed"}
+        </div>
+      );
+    }
+    if (dl.status === "done") {
+      return (
+        <div
+          style={{ color: "var(--status-success)" }}
+          className="mt-1.5 text-[11px]"
+        >
+          {dl.message ?? "Installed"}
+        </div>
+      );
+    }
+    const pct = Math.max(0, Math.min(100, Math.round(dl.progress)));
+    return (
+      <div className="mt-2 space-y-1">
+        <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+          <span>{dl.message ?? (dl.status === "extracting" ? "Extracting..." : "Downloading...")}</span>
+          <span className="tabular-nums">
+            {dl.status === "extracting"
+              ? "Extracting"
+              : `${pct}%${dl.total_bytes ? ` · ${formatBytes(dl.downloaded_bytes)} / ${formatBytes(dl.total_bytes)}` : dl.downloaded_bytes > 0 ? ` · ${formatBytes(dl.downloaded_bytes)}` : ""}`}
+          </span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--control-bg)]">
+          <div
+            style={{
+              width: `${dl.status === "extracting" ? 100 : pct}%`,
+              backgroundColor: "var(--accent-primary)",
+            }}
+            className="h-full transition-all duration-200"
+          />
+        </div>
+      </div>
+    );
+  };
+
+  const statusBadge = (
+    installed: boolean,
+    label: string,
+    updateAvailable: boolean
+  ) => {
+    if (installed && updateAvailable) {
+      return (
+        <span
+          style={{
+            backgroundColor: "var(--status-warning-bg)",
+            borderColor: "var(--status-warning-border)",
+            color: "var(--status-warning)",
+          }}
+          className="rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium"
+        >
+          {label}
+        </span>
+      );
+    }
+    if (installed) {
+      return (
+        <span
+          style={{
+            backgroundColor: "var(--status-success-bg)",
+            borderColor: "var(--status-success-border)",
+            color: "var(--status-success)",
+          }}
+          className="rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium"
+        >
+          {label}
+        </span>
+      );
+    }
+    return (
+      <span
+        style={{
+          backgroundColor: "var(--status-error-bg)",
+          borderColor: "var(--status-error-border)",
+          color: "var(--status-error)",
+        }}
+        className="rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium"
+      >
+        Missing
+      </span>
+    );
+  };
+
+  const ffmpegUpd = findUpdateItem("ffmpeg");
+  const ytUpd = findUpdateItem("yt_dlp");
+  const whisperCpuUpd = findUpdateItem("whisper_cli");
+  const whisperCudaUpd = findUpdateItem("whisper_cli_cuda");
+
+  const missingToolCount =
+    (probe?.ffmpeg.available && probe?.ffprobe.available ? 0 : 1) +
+    (probe?.yt_dlp.available ? 0 : 1) +
+    (probe?.whisper_cli.available ? 0 : 1) +
+    ((probe?.face_models ?? []).includes("face_detection_yunet_2023mar.onnx") ? 0 : 1);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,6 +346,16 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
       setSaving(false);
     }
   };
+
+  const ffmpegInstalled = Boolean(probe?.ffmpeg.available && probe?.ffprobe.available);
+  const ytInstalled = Boolean(probe?.yt_dlp.available);
+  const whisperInstalled = Boolean(probe?.whisper_cli.available);
+  const whisperDl =
+    downloads["whisper_cli_cuda"] &&
+    (downloads["whisper_cli_cuda"].status === "downloading" ||
+      downloads["whisper_cli_cuda"].status === "extracting")
+      ? downloads["whisper_cli_cuda"]
+      : downloads["whisper_cli"] ?? downloads["whisper_cli_cuda"];
 
   return (
     <div
@@ -94,11 +372,11 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
         <div className="flex items-center justify-between border-b border-[var(--stroke-divider)] bg-[var(--layer-alt)] px-5 py-3.5">
           <div>
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Tool Paths, Whisper &amp; LLM Settings
+              Setup Tools, Whisper &amp; LLM Settings
             </h2>
             <p className="text-[11px] text-[var(--text-secondary)]">
-              Configure portable binaries, Whisper model, AI highlight provider, and default
-              watermark.
+              Download runtime &amp; AI models langsung ke sebelah aplikasi, cek update, dan atur
+              provider LLM/watermark.
             </p>
           </div>
           <button
@@ -113,82 +391,244 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
 
         {/* Scrollable Content */}
         <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-5 text-xs">
-          <InfoBar severity="info" title="Portable Tool & Model Folders">
-            <div className="flex items-center gap-1.5">
-              <FolderOpen className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                Binaries auto-resolve from{" "}
-                <code className="text-[var(--text-primary)]">{probe?.bin_dir ?? "bin/"}</code> or{" "}
-                <code className="text-[var(--text-primary)]">PATH</code>. GGML Whisper models live
-                in{" "}
-                <code className="text-[var(--text-primary)]">
-                  {probe?.data_dir ?? "data"}\models
-                </code>
-                .
-              </span>
+          <InfoBar severity="info" title="Lokasi Portable (Zero AppData)">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Tools di <code className="text-[var(--text-primary)]">{probe?.bin_dir ?? "bin/"}</code>{" "}
+                  · Models di{" "}
+                  <code className="text-[var(--text-primary)]">
+                    {probe?.data_dir ?? "data"}\models
+                  </code>
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void api.openFolder("bin")}
+                  className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-0.5 text-[11px] text-[var(--text-primary)] hover:bg-[var(--control-hover)]"
+                >
+                  Open bin/
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void api.openFolder("models")}
+                  className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-0.5 text-[11px] text-[var(--text-primary)] hover:bg-[var(--control-hover)]"
+                >
+                  Open models/
+                </button>
+              </div>
             </div>
           </InfoBar>
 
           <Expander
-            title="Binary Overrides & Whisper Engine"
-            subtitle="Auto-detected from bin/ or system PATH unless overridden"
+            title="Setup Tools & Runtime (1-Click Download)"
+            subtitle={`${3 - ((ffmpegInstalled ? 0 : 1) + (ytInstalled ? 0 : 1) + (whisperInstalled ? 0 : 1))}/3 tools ready`}
             icon={<Terminal className="h-4 w-4" />}
             defaultOpen={true}
-          >
-            <div className="space-y-2">
-              {(
-                [
-                  ["ffmpeg_path", "ffmpeg.exe Override", "Video transcoding & 9:16 render"],
-                  ["ffprobe_path", "ffprobe.exe Override", "Media dimension & FPS inspection"],
-                  ["yt_dlp_path", "yt-dlp.exe Override", "YouTube VOD ingest downloader"],
-                  ["whisper_cli_path", "whisper-cli.exe Override", "Local CUDA/CPU speech-to-text"],
-                ] as const
-              ).map(([key, title, desc]) => (
-                <SettingsCard key={key} title={title} description={desc}>
-                  <input
-                    type="text"
-                    value={form[key]}
-                    onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
-                    placeholder="Auto (bin/ or PATH)"
-                    className="w-56 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                  />
-                </SettingsCard>
-              ))}
-
-              <SettingsCard
-                icon={<Cpu className="h-4 w-4" />}
-                title="Whisper GGML Model"
-                description="Model file in data/models/"
-              >
-                {probe && probe.whisper_models.length > 0 ? (
-                  <select
-                    value={
-                      probe.whisper_models.includes(form.whisper_model)
-                        ? form.whisper_model
-                        : probe.whisper_models[0]
-                    }
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, whisper_model: e.target.value }))
-                    }
-                    className="w-56 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+            headerAction={
+              <div className="flex items-center gap-1.5">
+                {missingToolCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallMissing()}
+                    style={{
+                      backgroundColor: "var(--accent-primary)",
+                      color: "var(--accent-text)",
+                    }}
+                    className="inline-flex items-center gap-1 rounded-[4px] px-2.5 py-1 text-[11px] font-semibold hover:opacity-90"
                   >
-                    {probe.whisper_models.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    type="text"
-                    value={form.whisper_model}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, whisper_model: e.target.value }))
-                    }
-                    className="w-56 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-                  />
+                    <Download className="h-3 w-3" />
+                    Install Missing
+                  </button>
                 )}
-              </SettingsCard>
+                <button
+                  type="button"
+                  disabled={checkingUpdates}
+                  onClick={() => void onCheckToolUpdates()}
+                  className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${checkingUpdates ? "animate-spin" : ""}`} />
+                  {checkingUpdates ? "Checking..." : "Check Updates"}
+                </button>
+              </div>
+            }
+          >
+            <div className="space-y-2.5">
+              {/* FFmpeg & FFprobe */}
+              <div className="rounded-[6px] border border-[var(--stroke-divider)] bg-[var(--layer-default)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        FFmpeg &amp; FFprobe
+                      </span>
+                      {statusBadge(
+                        ffmpegInstalled,
+                        ffmpegUpd?.update_available
+                          ? `Update ${ffmpegUpd.installed_version ?? ""} -> ${ffmpegUpd.latest_version ?? ""}`
+                          : `Ready${ffmpegUpd?.installed_version ? ` v${ffmpegUpd.installed_version}` : ""}${probe?.ffmpeg.source ? ` · ${probe.ffmpeg.source}` : ""}`,
+                        Boolean(ffmpegUpd?.update_available)
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Video transcoding, aspect framing 9:16 &amp; media inspection (GyanD essentials ~114 MB zip).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      downloads["ffmpeg"]?.status === "downloading" ||
+                      downloads["ffmpeg"]?.status === "extracting"
+                    }
+                    onClick={() => void handleInstall("ffmpeg")}
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)] disabled:opacity-50"
+                  >
+                    <Download className="h-3 w-3" />
+                    {ffmpegUpd?.update_available
+                      ? `Update ${ffmpegUpd.latest_version ?? ""}`
+                      : ffmpegInstalled
+                        ? "Reinstall"
+                        : "Download"}
+                  </button>
+                </div>
+                {renderProgress(downloads["ffmpeg"])}
+              </div>
+
+              {/* yt-dlp */}
+              <div className="rounded-[6px] border border-[var(--stroke-divider)] bg-[var(--layer-default)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[var(--text-primary)]">yt-dlp</span>
+                      {statusBadge(
+                        ytInstalled,
+                        ytUpd?.update_available
+                          ? `Update ${ytUpd.installed_version ?? ""} -> ${ytUpd.latest_version ?? ""}`
+                          : `Ready${ytUpd?.installed_version ? ` ${ytUpd.installed_version}` : ""}${probe?.yt_dlp.source ? ` · ${probe.yt_dlp.source}` : ""}`,
+                        Boolean(ytUpd?.update_available)
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      YouTube VOD downloader &amp; heatmap ingest (~23 MB exe).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      downloads["yt_dlp"]?.status === "downloading" ||
+                      downloads["yt_dlp"]?.status === "extracting"
+                    }
+                    onClick={() => void handleInstall("yt_dlp")}
+                    className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)] disabled:opacity-50"
+                  >
+                    <Download className="h-3 w-3" />
+                    {ytUpd?.update_available
+                      ? `Update ${ytUpd.latest_version ?? ""}`
+                      : ytInstalled
+                        ? "Reinstall"
+                        : "Download"}
+                  </button>
+                </div>
+                {renderProgress(downloads["yt_dlp"])}
+              </div>
+
+              {/* whisper-cli */}
+              <div className="rounded-[6px] border border-[var(--stroke-divider)] bg-[var(--layer-default)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[var(--text-primary)]">whisper-cli</span>
+                      {statusBadge(
+                        whisperInstalled,
+                        whisperCudaUpd?.update_available || whisperCpuUpd?.update_available
+                          ? `Update -> ${whisperCudaUpd?.latest_version ?? whisperCpuUpd?.latest_version ?? ""}`
+                          : `Ready (${probe?.gpu.cuda_backend_present ? "CUDA" : "CPU"}${probe?.whisper_cli.source ? ` · ${probe.whisper_cli.source}` : ""})`,
+                        Boolean(whisperCudaUpd?.update_available || whisperCpuUpd?.update_available)
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Cukup file minimal: <code className="text-[var(--text-primary)]">whisper-cli.exe</code> +{" "}
+                      <code className="text-[var(--text-primary)]">whisper.dll</code> +{" "}
+                      <code className="text-[var(--text-primary)]">ggml*.dll</code> (+ CUDA DLLs jika pakai GPU NVIDIA).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={
+                        downloads["whisper_cli"]?.status === "downloading" ||
+                        downloads["whisper_cli"]?.status === "extracting"
+                      }
+                      onClick={() => void handleInstall("whisper_cli")}
+                      className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)] disabled:opacity-50"
+                    >
+                      <Download className="h-3 w-3" />
+                      {whisperCpuUpd?.update_available ? "Update CPU" : "CPU (~9 MB)"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        downloads["whisper_cli_cuda"]?.status === "downloading" ||
+                        downloads["whisper_cli_cuda"]?.status === "extracting"
+                      }
+                      onClick={() => void handleInstall("whisper_cli_cuda")}
+                      className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)] disabled:opacity-50"
+                    >
+                      <Download className="h-3 w-3" />
+                      {whisperCudaUpd?.update_available ? "Update CUDA" : "CUDA GPU (~700 MB)"}
+                    </button>
+                  </div>
+                </div>
+                {renderProgress(whisperDl)}
+              </div>
+
+              {/* Optional Manual Path Overrides */}
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowCustomPaths((v) => !v)}
+                  className="text-[11px] font-medium text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline"
+                >
+                  {showCustomPaths
+                    ? "Sembunyikan Custom Path Override"
+                    : "Pakai lokasi binary sendiri? Atur Custom Path Override"}
+                </button>
+                {showCustomPaths && (
+                  <div className="mt-2 space-y-2">
+                    {(
+                      [
+                        ["ffmpeg_path", "ffmpeg.exe Override", "Select ffmpeg.exe"],
+                        ["ffprobe_path", "ffprobe.exe Override", "Select ffprobe.exe"],
+                        ["yt_dlp_path", "yt-dlp.exe Override", "Select yt-dlp.exe"],
+                        ["whisper_cli_path", "whisper-cli.exe Override", "Select whisper-cli.exe"],
+                      ] as const
+                    ).map(([key, title, dialogTitle]) => (
+                      <SettingsCard key={key} title={title} description="Kosongkan untuk auto (bin/ atau PATH)">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={form[key]}
+                            onChange={(e) =>
+                              setForm((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                            placeholder="Auto (bin/ or PATH)"
+                            className="w-48 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handleBrowse(key, dialogTitle)}
+                            className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-1.5 text-[11px] text-[var(--text-primary)] hover:bg-[var(--control-hover)]"
+                          >
+                            Browse
+                          </button>
+                        </div>
+                      </SettingsCard>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               <SettingsCard
                 title="Default Output FPS"
@@ -209,63 +649,147 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
           </Expander>
 
           <Expander
+            title="AI Models (Whisper & Face Detection)"
+            subtitle={`${probe?.whisper_models.length ?? 0} Whisper · ${probe?.face_models?.length ?? 0} Face ONNX`}
+            icon={<Cpu className="h-4 w-4" />}
+            defaultOpen={true}
+          >
+            <div className="space-y-2.5">
+              <SettingsCard
+                title="Active Whisper Model"
+                description="Model yang dipilih default saat Transcribe"
+              >
+                {probe && probe.whisper_models.length > 0 ? (
+                  <select
+                    value={
+                      probe.whisper_models.includes(form.whisper_model)
+                        ? form.whisper_model
+                        : probe.whisper_models[0]
+                    }
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, whisper_model: e.target.value }))
+                    }
+                    className="w-60 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                  >
+                    {probe.whisper_models.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={form.whisper_model}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, whisper_model: e.target.value }))
+                    }
+                    placeholder="Download salah satu model di bawah"
+                    className="w-60 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                  />
+                )}
+              </SettingsCard>
+
+              <div className="space-y-1.5">
+                {MODEL_CATALOG.map((m) => {
+                  const installed =
+                    m.kind === "whisper"
+                      ? Boolean(probe?.whisper_models.includes(m.filename))
+                      : Boolean((probe?.face_models ?? []).includes(m.filename));
+                  const dl = downloads[m.id];
+                  const busy = dl?.status === "downloading" || dl?.status === "extracting";
+                  return (
+                    <div
+                      key={m.id}
+                      className="rounded-[6px] border border-[var(--stroke-divider)] bg-[var(--layer-default)] px-3 py-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-[var(--text-primary)]">
+                              {m.label}
+                            </span>
+                            <span className="text-[10px] text-[var(--text-tertiary)]">
+                              {m.sizeHint}
+                            </span>
+                          </div>
+                          <div className="truncate text-[10px] text-[var(--text-secondary)]">
+                            {m.filename}
+                          </div>
+                        </div>
+                        {installed ? (
+                          <span
+                            style={{
+                              backgroundColor: "var(--status-success-bg)",
+                              borderColor: "var(--status-success-border)",
+                              color: "var(--status-success)",
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border px-2 py-0.5 text-[10px] font-medium"
+                          >
+                            <CheckCircle2 className="h-3 w-3" />
+                            Installed
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleInstall(m.id)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)] disabled:opacity-50"
+                          >
+                            <Download className="h-3 w-3" />
+                            Download
+                          </button>
+                        )}
+                      </div>
+                      {renderProgress(dl)}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </Expander>
+
+          <Expander
             title="Highlight Discovery LLM (Optional)"
             subtitle={`Provider: ${form.llm_provider}`}
             icon={<Sparkles className="h-4 w-4" />}
             defaultOpen={true}
             headerAction={
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLlmTestResult(null);
-                    setForm((prev) => ({
-                      ...prev,
-                      llm_provider: "openai_compat",
-                      llm_base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
-                      llm_model: "gemini-3.8-flash",
-                    }));
-                  }}
-                  className="rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--control-hover)]"
-                >
-                  Use Gemini Preset
-                </button>
-                <button
-                  type="button"
-                  disabled={testingLlm || form.llm_provider === "heuristic"}
-                  onClick={() => {
-                    setTestingLlm(true);
-                    setLlmTestResult(null);
-                    void api
-                      .testLlmConnection({
-                        llm_provider: form.llm_provider,
-                        llm_base_url: form.llm_base_url,
-                        llm_model: form.llm_model,
-                        llm_api_key: form.llm_api_key,
+              <button
+                type="button"
+                disabled={testingLlm || form.llm_provider === "heuristic"}
+                onClick={() => {
+                  setTestingLlm(true);
+                  setLlmTestResult(null);
+                  void api
+                    .testLlmConnection({
+                      llm_provider: form.llm_provider,
+                      llm_base_url: form.llm_base_url,
+                      llm_model: form.llm_model,
+                      llm_api_key: form.llm_api_key,
+                    })
+                    .then((res) => setLlmTestResult(res))
+                    .catch((e) =>
+                      setLlmTestResult({
+                        ok: false,
+                        status_code: null,
+                        latency_ms: 0,
+                        reply_preview: null,
+                        error: e instanceof Error ? e.message : "Test request failed",
                       })
-                      .then((res) => setLlmTestResult(res))
-                      .catch((e) =>
-                        setLlmTestResult({
-                          ok: false,
-                          status_code: null,
-                          latency_ms: 0,
-                          reply_preview: null,
-                          error: e instanceof Error ? e.message : "Test request failed",
-                        })
-                      )
-                      .finally(() => setTestingLlm(false));
-                  }}
-                  style={{
-                    backgroundColor: "var(--status-info-bg)",
-                    borderColor: "var(--status-info-border)",
-                    color: "var(--status-info)",
-                  }}
-                  className="inline-flex items-center gap-1 rounded-[4px] border px-2.5 py-1 text-[11px] font-medium hover:opacity-90 disabled:opacity-40"
-                >
-                  <PlugZap className="h-3.5 w-3.5" />
-                  {testingLlm ? "Testing..." : "Test BYOK / LLM"}
-                </button>
-              </div>
+                    )
+                    .finally(() => setTestingLlm(false));
+                }}
+                style={{
+                  backgroundColor: "var(--status-info-bg)",
+                  borderColor: "var(--status-info-border)",
+                  color: "var(--status-info)",
+                }}
+                className="inline-flex items-center gap-1 rounded-[4px] border px-2.5 py-1 text-[11px] font-medium hover:opacity-90 disabled:opacity-40"
+              >
+                <PlugZap className="h-3.5 w-3.5" />
+                {testingLlm ? "Testing..." : "Test BYOK / LLM"}
+              </button>
             }
           >
             <div className="space-y-2">
@@ -273,14 +797,39 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
                 <select
                   value={form.llm_provider}
                   onChange={(e) => {
+                    const next = e.target.value;
                     setLlmTestResult(null);
-                    setForm((prev) => ({ ...prev, llm_provider: e.target.value }));
+                    setForm((prev) => {
+                      if (next === "anthropic") {
+                        const base = prev.llm_base_url.trim();
+                        const shouldSwapUrl =
+                          !base ||
+                          base.includes("127.0.0.1:11434") ||
+                          base.includes("localhost:11434") ||
+                          base.includes("generativelanguage.googleapis.com");
+                        const m = prev.llm_model.trim().toLowerCase();
+                        const shouldSwapModel =
+                          !m || m === "llama3.1:8b" || m.startsWith("gemini-");
+                        return {
+                          ...prev,
+                          llm_provider: next,
+                          llm_base_url: shouldSwapUrl
+                            ? "https://api.anthropic.com/v1"
+                            : prev.llm_base_url,
+                          llm_model: shouldSwapModel
+                            ? "claude-sonnet-4-20250514"
+                            : prev.llm_model,
+                        };
+                      }
+                      return { ...prev, llm_provider: next };
+                    });
                   }}
                   className="w-60 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 >
                   <option value="heuristic">Offline Heuristic / Heatmap (Free)</option>
                   <option value="ollama">Local Ollama (OpenAI-compat)</option>
                   <option value="openai_compat">BYOK OpenAI-Compatible API</option>
+                  <option value="anthropic">Anthropic Claude API (Messages)</option>
                 </select>
               </SettingsCard>
 
@@ -292,12 +841,23 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
                     setLlmTestResult(null);
                     setForm((prev) => ({ ...prev, llm_model: e.target.value }));
                   }}
-                  placeholder="llama3.1:8b / gemini-3.8-flash"
+                  placeholder={
+                    form.llm_provider === "anthropic"
+                      ? "claude-sonnet-4-20250514"
+                      : "llama3.1:8b / gemini-3.8-flash"
+                  }
                   className="w-60 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </SettingsCard>
 
-              <SettingsCard title="LLM Base URL" description="OpenAI-compatible /v1 endpoint">
+              <SettingsCard
+                title="LLM Base URL"
+                description={
+                  form.llm_provider === "anthropic"
+                    ? "Anthropic Messages base (/v1)"
+                    : "OpenAI-compatible /v1 endpoint"
+                }
+              >
                 <input
                   type="text"
                   value={form.llm_base_url}
@@ -305,14 +865,22 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
                     setLlmTestResult(null);
                     setForm((prev) => ({ ...prev, llm_base_url: e.target.value }));
                   }}
-                  placeholder="http://127.0.0.1:11434/v1"
+                  placeholder={
+                    form.llm_provider === "anthropic"
+                      ? "https://api.anthropic.com/v1"
+                      : "http://127.0.0.1:11434/v1"
+                  }
                   className="w-60 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </SettingsCard>
 
               <SettingsCard
                 title="API Key"
-                description="Leave blank for local Ollama"
+                description={
+                  form.llm_provider === "anthropic"
+                    ? "Anthropic x-api-key"
+                    : "Leave blank for local Ollama"
+                }
               >
                 <input
                   type="password"
@@ -321,7 +889,7 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
                     setLlmTestResult(null);
                     setForm((prev) => ({ ...prev, llm_api_key: e.target.value }));
                   }}
-                  placeholder="sk-..."
+                  placeholder={form.llm_provider === "anthropic" ? "sk-ant-..." : "sk-..."}
                   className="w-60 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--layer-default)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </SettingsCard>
@@ -446,6 +1014,7 @@ export function SettingsModal({ open, settings, probe, onClose, onSave }: Props)
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
+                      e.currentTarget.value = "";
                       if (f) {
                         void api
                           .uploadWatermarkImage(f)

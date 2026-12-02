@@ -253,6 +253,7 @@ export function ClipList({
               <option value="heuristic">Offline Heuristic / Heatmap</option>
               <option value="ollama">Local Ollama</option>
               <option value="openai_compat">BYOK API</option>
+              <option value="anthropic">Anthropic Claude</option>
             </select>
 
             <label

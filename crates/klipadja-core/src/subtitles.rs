@@ -746,7 +746,7 @@ mod tests {
         assert!(ass.contains("PlayResY: 1920"));
         assert!(ass.contains("Dialogue: 0,0:00:00.00,0:00:00.90,Default"));
         assert!(ass.contains("\\{PLAY\\}"));
-        assert!(ass.contains("&H0000E6FF&"));
+        assert!(ass.contains("&H0000D0FF&"));
     }
 
     #[test]

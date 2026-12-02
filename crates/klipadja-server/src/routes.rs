@@ -3,14 +3,20 @@ use crate::db::{ClipPatch, Db};
 use crate::facetrack_worker::{
     analyze_clip_speaker, detect_project_facecam, AnalyzeSpeakerRequest, DetectFacecamRequest,
 };
-use crate::highlights_worker::run_highlight_discovery;
+use crate::highlights_worker::{
+    build_anthropic_messages_url, extract_anthropic_text, run_highlight_discovery,
+};
 use crate::ingest::{run_local_ingest, run_youtube_ingest};
 use crate::render::{RenderQueue, RenderTask};
+use crate::tools_manager::{
+    check_tools_updates, is_supported_tool_id, start_tool_install, InstallToolRequest,
+    ToolDownloadProgress,
+};
 use crate::transcribe::{run_transcription, TranscribeRequest};
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Request, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
@@ -20,6 +26,7 @@ use klipadja_core::models::{
     LayoutPreset, Project, Transcript,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
@@ -35,6 +42,7 @@ pub struct AppState {
     pub settings: Arc<RwLock<AppSettings>>,
     pub ws_tx: broadcast::Sender<JobEvent>,
     pub render_queue: RenderQueue,
+    pub tool_downloads: Arc<RwLock<HashMap<String, ToolDownloadProgress>>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -178,6 +186,12 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .route("/api/system/probe", get(system_probe))
+        .route("/api/system/pick-video", post(pick_local_video))
+        .route("/api/system/pick-file", post(pick_file))
+        .route("/api/system/open-folder", post(open_folder))
+        .route("/api/system/tools/check-updates", get(check_tool_updates_route))
+        .route("/api/system/tools/install", post(install_tool_route))
+        .route("/api/system/tools/downloads", get(list_tool_downloads_route))
         .route("/api/settings", get(get_settings).put(update_settings))
         .route("/api/settings/test-llm", post(test_llm_connection))
         .route(
@@ -961,7 +975,15 @@ async fn test_llm_connection(Json(req): Json<TestLlmRequest>) -> Response {
         .into_response();
     }
 
-    let base_url = req.llm_base_url.trim().trim_end_matches('/');
+    let is_anthropic = provider == "anthropic";
+    let base_url = {
+        let trimmed = req.llm_base_url.trim().trim_end_matches('/');
+        if trimmed.is_empty() && is_anthropic {
+            "https://api.anthropic.com/v1"
+        } else {
+            trimmed
+        }
+    };
     let model = req.llm_model.trim();
     if base_url.is_empty() {
         return Json(TestLlmResponse {
@@ -1002,26 +1024,48 @@ async fn test_llm_connection(Json(req): Json<TestLlmRequest>) -> Response {
         }
     };
 
-    let url = format!("{base_url}/chat/completions");
-    let mut payload = serde_json::json!({
-        "model": model,
-        "max_tokens": 256,
-        "temperature": 0.0,
-        "messages": [
-            { "role": "user", "content": "Reply with OK" }
-        ]
-    });
-    if base_url.to_ascii_lowercase().contains("generativelanguage.googleapis.com")
-        || model.to_ascii_lowercase().starts_with("gemini-")
-    {
-        payload["reasoning_effort"] = serde_json::json!("low");
-    }
+    let mut builder = if is_anthropic {
+        let url = build_anthropic_messages_url(base_url);
+        let payload = serde_json::json!({
+            "model": model,
+            "max_tokens": 128,
+            "temperature": 0.0,
+            "messages": [
+                { "role": "user", "content": "Reply with OK" }
+            ]
+        });
+        let mut r = client
+            .post(url)
+            .header("anthropic-version", "2023-06-01")
+            .json(&payload);
+        if !req.llm_api_key.trim().is_empty() {
+            r = r.header("x-api-key", req.llm_api_key.trim());
+        }
+        r
+    } else {
+        let url = format!("{base_url}/chat/completions");
+        let mut payload = serde_json::json!({
+            "model": model,
+            "max_tokens": 256,
+            "temperature": 0.0,
+            "messages": [
+                { "role": "user", "content": "Reply with OK" }
+            ]
+        });
+        if base_url.to_ascii_lowercase().contains("generativelanguage.googleapis.com")
+            || model.to_ascii_lowercase().starts_with("gemini-")
+        {
+            payload["reasoning_effort"] = serde_json::json!("low");
+        }
 
-    let mut builder = client.post(url).json(&payload);
-    if !req.llm_api_key.trim().is_empty() {
-        builder = builder.bearer_auth(req.llm_api_key.trim());
-    }
+        let mut r = client.post(url).json(&payload);
+        if !req.llm_api_key.trim().is_empty() {
+            r = r.bearer_auth(req.llm_api_key.trim());
+        }
+        r
+    };
 
+    let _ = &mut builder;
     let started = std::time::Instant::now();
     match builder.send().await {
         Ok(resp) => {
@@ -1033,11 +1077,16 @@ async fn test_llm_connection(Json(req): Json<TestLlmRequest>) -> Response {
                 let preview = serde_json::from_str::<serde_json::Value>(&raw_body)
                     .ok()
                     .and_then(|v| {
-                        let msg = &v["choices"][0]["message"];
-                        msg["content"]
-                            .as_str()
-                            .or_else(|| msg["reasoning_content"].as_str())
-                            .map(|s| s.trim().chars().take(120).collect::<String>())
+                        if is_anthropic {
+                            extract_anthropic_text(&v)
+                                .map(|s| s.trim().chars().take(120).collect::<String>())
+                        } else {
+                            let msg = &v["choices"][0]["message"];
+                            msg["content"]
+                                .as_str()
+                                .or_else(|| msg["reasoning_content"].as_str())
+                                .map(|s| s.trim().chars().take(120).collect::<String>())
+                        }
                     })
                     .filter(|s| !s.is_empty())
                     .or_else(|| Some("Connected (HTTP 200)".to_string()));
@@ -1287,7 +1336,14 @@ async fn stream_rendered_clip(
     }
 
     match ServeFile::new(&pb).oneshot(req).await {
-        Ok(resp) => resp.into_response(),
+        Ok(resp) => {
+            let mut resp = resp.into_response();
+            resp.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+            );
+            resp
+        }
         Err(infallible) => match infallible {},
     }
 }
@@ -1342,7 +1398,10 @@ async fn upload_watermark_image(
             Ok(_) => return json_err(StatusCode::BAD_REQUEST, "Uploaded watermark file is empty"),
             Err(err) => return json_err(StatusCode::BAD_REQUEST, format!("Upload failed: {err}")),
         };
-        let dest = state.paths.data_dir.join(format!("watermark.{ext}"));
+        let dest = state
+            .paths
+            .data_dir
+            .join(format!("watermark_{}.{ext}", Utc::now().timestamp_millis()));
         if let Err(err) = tokio::fs::write(&dest, &bytes).await {
             return json_err(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -1385,9 +1444,191 @@ async fn get_watermark_image(State(state): State<AppState>, req: Request<Body>) 
         return json_err(StatusCode::NOT_FOUND, "Watermark image missing on disk");
     }
     match ServeFile::new(&pb).oneshot(req).await {
-        Ok(resp) => resp.into_response(),
+        Ok(resp) => {
+            let mut resp = resp.into_response();
+            resp.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+            );
+            resp
+        }
         Err(infallible) => match infallible {},
     }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct PickFileRequest {
+    title: Option<String>,
+    filter: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenFolderRequest {
+    target: String,
+    #[serde(default)]
+    project_id: Option<String>,
+}
+
+#[cfg(target_os = "windows")]
+async fn open_windows_file_dialog(title: String, filter: String) -> Response {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let res = tokio::task::spawn_blocking(move || -> Result<Option<String>, String> {
+        let safe_title = title.replace('\'', "''");
+        let safe_filter = filter.replace('\'', "''");
+        let ps_script = format!(
+            r#"
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$owner.StartPosition = 'Manual'
+$owner.Location = New-Object System.Drawing.Point(-32000, -32000)
+$owner.ShowInTaskbar = $false
+$dlg = New-Object System.Windows.Forms.OpenFileDialog
+$dlg.Title = '{safe_title}'
+$dlg.Filter = '{safe_filter}'
+$dlg.Multiselect = $false
+if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {{
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    Write-Output $dlg.FileName
+}}
+$owner.Dispose()
+"#
+        );
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", &ps_script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Failed to launch Windows file dialog: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("File dialog failed: {stderr}"));
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if stdout.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(stdout))
+        }
+    })
+    .await;
+
+    match res {
+        Ok(Ok(path)) => Json(serde_json::json!({ "path": path })).into_response(),
+        Ok(Err(msg)) => json_err(StatusCode::INTERNAL_SERVER_ERROR, msg),
+        Err(err) => json_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("File picker task failed: {err}"),
+        ),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+async fn open_windows_file_dialog(_title: String, _filter: String) -> Response {
+    json_err(
+        StatusCode::NOT_IMPLEMENTED,
+        "Native file picker is only supported on Windows",
+    )
+}
+
+async fn pick_local_video() -> Response {
+    open_windows_file_dialog(
+        "Select Local Video (No Copy)".to_string(),
+        "Video Files (*.mp4;*.mkv;*.mov;*.webm;*.avi;*.m4v)|*.mp4;*.mkv;*.mov;*.webm;*.avi;*.m4v|All Files (*.*)|*.*".to_string(),
+    )
+    .await
+}
+
+async fn pick_file(body: Option<Json<PickFileRequest>>) -> Response {
+    let req = body.map(|Json(v)| v).unwrap_or_default();
+    let title = req
+        .title
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "Select Executable File".to_string());
+    let filter = req
+        .filter
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "Executable (*.exe)|*.exe|All Files (*.*)|*.*".to_string());
+    open_windows_file_dialog(title, filter).await
+}
+
+async fn open_folder(
+    State(state): State<AppState>,
+    Json(req): Json<OpenFolderRequest>,
+) -> Response {
+    let target_dir = match req.target.trim().to_ascii_lowercase().as_str() {
+        "bin" => state.paths.bin_dir.clone(),
+        "models" => state.paths.models_dir.clone(),
+        "data" => state.paths.data_dir.clone(),
+        "projects" => state.paths.projects_dir.clone(),
+        "renders" => {
+            if let Some(raw_id) = req.project_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                match state.db.get_project(raw_id) {
+                    Ok(Some(project)) => state.paths.projects_dir.join(&project.id).join("renders"),
+                    Ok(None) => return json_err(StatusCode::NOT_FOUND, "Project not found"),
+                    Err(err) => return json_err(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()),
+                }
+            } else {
+                state.paths.projects_dir.clone()
+            }
+        }
+        other => {
+            return json_err(
+                StatusCode::BAD_REQUEST,
+                format!("Unsupported folder target: {other}"),
+            )
+        }
+    };
+
+    if let Err(err) = std::fs::create_dir_all(&target_dir) {
+        return json_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to prepare folder: {err}"),
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Err(err) = std::process::Command::new("explorer.exe")
+            .arg(&target_dir)
+            .spawn()
+        {
+            return json_err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to open Explorer: {err}"),
+            );
+        }
+    }
+
+    Json(serde_json::json!({ "opened": target_dir.to_string_lossy().into_owned() })).into_response()
+}
+
+async fn check_tool_updates_route(State(state): State<AppState>) -> Response {
+    let settings = state.settings.read().await.clone();
+    let res = check_tools_updates(&state.paths, &settings).await;
+    Json(res).into_response()
+}
+
+async fn install_tool_route(
+    State(state): State<AppState>,
+    Json(req): Json<InstallToolRequest>,
+) -> Response {
+    let id = req.id.trim().to_string();
+    if !is_supported_tool_id(&id) {
+        return json_err(
+            StatusCode::BAD_REQUEST,
+            format!("Unsupported tool or model id: {id}"),
+        );
+    }
+    let progress = start_tool_install(id, state.paths.clone(), state.tool_downloads.clone()).await;
+    Json(progress).into_response()
+}
+
+async fn list_tool_downloads_route(State(state): State<AppState>) -> Response {
+    let snapshot = state.tool_downloads.read().await.clone();
+    Json(snapshot).into_response()
 }
 
 async fn ws_jobs(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {

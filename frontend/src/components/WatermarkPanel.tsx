@@ -108,6 +108,7 @@ export function WatermarkPanel({
             accept="image/png,image/webp,image/jpeg"
             onChange={(e) => {
               const f = e.target.files?.[0];
+              e.currentTarget.value = "";
               if (f) void handleUpload(f);
             }}
             className="hidden"

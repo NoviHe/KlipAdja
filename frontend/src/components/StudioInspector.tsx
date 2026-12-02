@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, Film, Layers, Sparkles, Stamp, Type } from "lucide-react";
+import { Download, Film, FolderOpen, Layers, Sparkles, Stamp, Type } from "lucide-react";
 import type {
   CaptionConfig,
   CaptionPreset,
@@ -208,19 +208,31 @@ export function StudioInspector({
 
         <div className="flex items-center gap-1.5">
           {clip.render_status === "done" && (
-            <a
-              href={api.renderFileUrl(clip.id)}
-              download
-              style={{
-                backgroundColor: "var(--status-success-bg)",
-                borderColor: "var(--status-success-border)",
-                color: "var(--status-success)",
-              }}
-              className="inline-flex items-center gap-1 rounded-[4px] border px-2.5 py-1 text-[11px] font-semibold hover:opacity-90"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Download MP4
-            </a>
+            <>
+              <a
+                href={api.renderFileUrl(clip.id)}
+                download
+                style={{
+                  backgroundColor: "var(--status-success-bg)",
+                  borderColor: "var(--status-success-border)",
+                  color: "var(--status-success)",
+                }}
+                className="inline-flex items-center gap-1 rounded-[4px] border px-2.5 py-1 text-[11px] font-semibold hover:opacity-90"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download MP4
+              </a>
+              <button
+                type="button"
+                title="Open render folder"
+                aria-label="Open render folder"
+                onClick={() => void api.openFolder("renders", clip.project_id)}
+                className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--control-hover)]"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                Folder
+              </button>
+            </>
           )}
           <button
             type="button"

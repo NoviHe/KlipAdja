@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><title>KlipAdja logo</title><g transform="translate(-12.42 -12.42) scale(1.097)">
+  <title id="title">KlipAdja — Small Optical Symbol</title>
+  <g id="symbol">
+    <!-- Enlarged clipped tile for 16px-32px legibility -->
+    <path fill="#18181B" d="M 56 16 H 200 A 40 40 0 0 1 240 56 V 168 L 198.4 240 H 56 A 40 40 0 0 1 16 200 V 56 A 40 40 0 0 1 56 16 Z"/>
+    <!-- Reinforced Adja A chevron -->
+    <path fill="#FAFAFA" d="M 128 58 L 191.5 168 H 157 L 128 117.8 L 99 168 H 64.5 Z"/>
+    <!-- Reinforced Klip Play core -->
+    <path fill="#F59E0B" d="M 112 152 L 151.8 175 L 112 198 Z"/>
+  </g>
+</g></svg>

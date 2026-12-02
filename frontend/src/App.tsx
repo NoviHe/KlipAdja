@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FolderKanban, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { AlertTriangle, Download, FolderKanban, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { api, connectJobsWebSocket } from "./api/client";
 import { applyJobEvent, dedupeJobs, upsertJobs } from "./utils/jobs";
 import type {
@@ -15,6 +15,7 @@ import type {
   LayoutPreset,
   Project,
   SystemProbe,
+  ToolsUpdateCheckResponse,
   Transcript,
 } from "./types/api";
 import { TitleBar } from "./components/TitleBar";
@@ -34,6 +35,9 @@ import { Expander } from "./components/ui";
 export function App() {
   const [probe, setProbe] = useState<SystemProbe | null>(null);
   const [probing, setProbing] = useState(false);
+  const [toolUpdates, setToolUpdates] = useState<ToolsUpdateCheckResponse | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
   const [settings, setSettings] = useState<AppSettings>({
     ffmpeg_path: "",
     ffprobe_path: "",
@@ -91,6 +95,18 @@ export function App() {
     }
   }, []);
 
+  const checkToolUpdates = useCallback(async () => {
+    setCheckingUpdates(true);
+    try {
+      const res = await api.checkToolUpdates();
+      setToolUpdates(res);
+    } catch {
+      // ignore transient or offline error
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }, []);
+
   const loadProjectData = useCallback(async (projectId: string | null) => {
     if (!projectId) {
       setTranscript(null);
@@ -131,7 +147,6 @@ export function App() {
       setSettings(cfg);
       setLayoutPresets(lPresets);
       setCaptionPresets(cPresets);
-      setSelectedId((prev) => prev ?? projList[0]?.id ?? null);
     } catch {
       // handled in UI state
     }
@@ -140,7 +155,8 @@ export function App() {
   useEffect(() => {
     void refreshProbe();
     void refreshAll();
-  }, [refreshProbe, refreshAll]);
+    void checkToolUpdates();
+  }, [refreshProbe, refreshAll, checkToolUpdates]);
 
   useEffect(() => {
     void loadProjectData(selectedId);
@@ -422,6 +438,18 @@ export function App() {
     (j) => j.type === "render" && (j.status === "queued" || j.status === "running")
   ).length;
 
+  const missingToolsSummary: string[] = [];
+  if (probe) {
+    if (!probe.ffmpeg.available) missingToolsSummary.push("ffmpeg");
+    if (!probe.ffprobe.available) missingToolsSummary.push("ffprobe");
+    if (!probe.yt_dlp.available) missingToolsSummary.push("yt-dlp");
+    if (!probe.whisper_cli.available) missingToolsSummary.push("whisper-cli");
+    if (probe.whisper_models.length === 0) missingToolsSummary.push("Model Whisper");
+  }
+
+  const updateToolsList =
+    toolUpdates?.tools.filter((t) => toolUpdates.updates_available.includes(t.id)) ?? [];
+
   const renderQueueNode = (
     <RenderQueuePanel
       projectId={selectedId}
@@ -481,6 +509,98 @@ export function App() {
         onNewSession={handleNewSession}
       />
 
+      {!bannerDismissed && probe && missingToolsSummary.length > 0 ? (
+        <div
+          style={{
+            backgroundColor: "var(--status-warning-bg)",
+            borderColor: "var(--status-warning-border)",
+          }}
+          className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-1.5 text-xs"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <AlertTriangle
+              style={{ color: "var(--status-warning)" }}
+              className="h-3.5 w-3.5 shrink-0"
+            />
+            <span className="truncate text-[var(--text-primary)]">
+              <strong>Setup Tools Belum Lengkap:</strong>{" "}
+              <span className="text-[var(--text-secondary)]">
+                {missingToolsSummary.join(", ")} belum tersedia. Download langsung lewat Settings
+                atau letakkan di{" "}
+                <code className="text-[var(--text-primary)]">{probe.bin_dir}</code>.
+              </span>
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              style={{
+                backgroundColor: "var(--accent-primary)",
+                color: "var(--accent-text)",
+              }}
+              className="inline-flex items-center gap-1 rounded-[4px] px-2.5 py-1 text-[11px] font-semibold hover:opacity-90"
+            >
+              <Download className="h-3 w-3" />
+              Setup &amp; Download Tools
+            </button>
+            <button
+              type="button"
+              onClick={() => setBannerDismissed(true)}
+              aria-label="Tutup banner setup"
+              className="rounded-[4px] p-1 text-[var(--text-secondary)] hover:bg-[var(--control-hover)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : !bannerDismissed && updateToolsList.length > 0 ? (
+        <div
+          style={{
+            backgroundColor: "var(--status-info-bg)",
+            borderColor: "var(--status-info-border)",
+          }}
+          className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-1.5 text-xs"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Download
+              style={{ color: "var(--status-info)" }}
+              className="h-3.5 w-3.5 shrink-0"
+            />
+            <span className="truncate text-[var(--text-primary)]">
+              <strong>Update Tools Tersedia:</strong>{" "}
+              <span className="text-[var(--text-secondary)]">
+                {updateToolsList
+                  .map((t) => `${t.name}${t.latest_version ? ` (${t.latest_version})` : ""}`)
+                  .join(", ")}
+              </span>
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              style={{
+                borderColor: "var(--status-info-border)",
+                color: "var(--status-info)",
+              }}
+              className="inline-flex items-center gap-1 rounded-[4px] border bg-[var(--control-bg)] px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--control-hover)]"
+            >
+              <Download className="h-3 w-3" />
+              Update di Settings
+            </button>
+            <button
+              type="button"
+              onClick={() => setBannerDismissed(true)}
+              aria-label="Tutup banner update"
+              className="rounded-[4px] p-1 text-[var(--text-secondary)] hover:bg-[var(--control-hover)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Collapsible Navigation Rail (Always Projects & Ingest) */}
         {leftRailOpen ? (
@@ -504,7 +624,7 @@ export function App() {
             <div className="flex min-h-0 flex-1 flex-col gap-3">
               <Expander
                 title="New Project Ingest"
-                defaultOpen={projects.length === 0}
+                defaultOpen={true}
               >
                 <IngestPanel
                   onCreate={handleCreateProject}
@@ -721,6 +841,10 @@ export function App() {
         open={settingsOpen}
         settings={settings}
         probe={probe}
+        toolUpdates={toolUpdates}
+        checkingUpdates={checkingUpdates}
+        onCheckToolUpdates={checkToolUpdates}
+        onRefreshProbe={refreshProbe}
         onClose={() => setSettingsOpen(false)}
         onSave={handleSaveSettings}
       />

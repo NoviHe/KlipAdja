@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Film, Play } from "lucide-react";
+import { Film, FolderOpen, Play } from "lucide-react";
+import { api } from "../api/client";
 
 interface Props {
   projectId: string | null;
@@ -95,6 +96,16 @@ export function RenderQueuePanel({
             Render Selected ({selectedClipIds.length})
           </button>
         </div>
+
+        <button
+          type="button"
+          disabled={!projectId}
+          onClick={() => projectId && void api.openFolder("renders", projectId)}
+          className="inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)] hover:bg-[var(--control-hover)] disabled:opacity-40"
+        >
+          <FolderOpen className="h-3.5 w-3.5" />
+          Open Render Folder
+        </button>
       </div>
     </section>
   );

@@ -1,64 +1,73 @@
-import { useRef, useState } from "react";
-import { Youtube, FileVideo, Plus, Upload } from "lucide-react";
+import { useState } from "react";
+import { Youtube, FileVideo, FolderOpen, Plus } from "lucide-react";
 import type { CreateProjectRequest } from "../types/api";
+import { api } from "../api/client";
 import { InfoBar, SelectorBar } from "./ui";
 
 interface Props {
   onCreate: (payload: CreateProjectRequest) => Promise<void>;
-  onUploadFile: (
+  onUploadFile?: (
     file: File,
     title?: string,
     onProgress?: (pct: number) => void
   ) => Promise<void>;
 }
 
-export function IngestPanel({ onCreate, onUploadFile }: Props) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+export function IngestPanel({ onCreate }: Props) {
   const [sourceType, setSourceType] = useState<"local" | "youtube">("local");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [dragOver, setDragOver] = useState(false);
-  const [uploadPct, setUploadPct] = useState<number | null>(null);
-  const [useDiskPath, setUseDiskPath] = useState(false);
   const [sourceUrl, setSourceUrl] = useState("");
   const [localPath, setLocalPath] = useState("");
   const [title, setTitle] = useState("");
+  const [picking, setPicking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  const handleBrowseLocal = async () => {
+    if (picking || submitting) return;
+    setPicking(true);
+    setErr(null);
+    try {
+      const res = await api.pickLocalVideo();
+      if (res.path) {
+        setLocalPath(res.path);
+      }
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Failed to open file picker");
+    } finally {
+      setPicking(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
     setSubmitting(true);
     setErr(null);
-    setUploadPct(null);
     try {
-      if (sourceType === "local" && !useDiskPath) {
-        if (!selectedFile) {
-          throw new Error("Choose or drop a local video file first.");
+      if (sourceType === "local") {
+        const trimmed = localPath.trim();
+        if (!trimmed) {
+          throw new Error("Choose a local video file or paste a disk path first.");
         }
-        await onUploadFile(
-          selectedFile,
-          title.trim() ? title.trim() : undefined,
-          (pct) => setUploadPct(pct)
-        );
-        setSelectedFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = "";
+        await onCreate({
+          source_type: "local",
+          local_path: trimmed,
+          title: title.trim() ? title.trim() : undefined,
+        });
+        setLocalPath("");
       } else {
         await onCreate({
-          source_type: sourceType,
-          source_url: sourceType === "youtube" ? sourceUrl : undefined,
-          local_path: sourceType === "local" ? localPath : undefined,
+          source_type: "youtube",
+          source_url: sourceUrl,
           title: title.trim() ? title.trim() : undefined,
         });
         setSourceUrl("");
-        setLocalPath("");
       }
       setTitle("");
     } catch (error) {
       setErr(error instanceof Error ? error.message : "Ingest failed");
     } finally {
       setSubmitting(false);
-      setUploadPct(null);
     }
   };
 
@@ -68,7 +77,10 @@ export function IngestPanel({ onCreate, onUploadFile }: Props) {
         size="sm"
         className="w-full grid grid-cols-2"
         value={sourceType}
-        onChange={(id) => setSourceType(id as "local" | "youtube")}
+        onChange={(id) => {
+          setSourceType(id as "local" | "youtube");
+          setErr(null);
+        }}
         items={[
           {
             id: "local",
@@ -85,94 +97,33 @@ export function IngestPanel({ onCreate, onUploadFile }: Props) {
 
       {sourceType === "local" ? (
         <div className="space-y-1.5">
-          {!useDiskPath ? (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="video/*,.mp4,.mkv,.mov,.webm"
-                onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null;
-                  setSelectedFile(file);
-                  setErr(null);
-                }}
-                className="hidden"
-              />
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOver(true);
-                }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOver(false);
-                  const file = e.dataTransfer.files?.[0] ?? null;
-                  if (file) {
-                    setSelectedFile(file);
-                    setErr(null);
-                  }
-                }}
-                style={{
-                  borderColor: dragOver
-                    ? "var(--accent-primary)"
-                    : "var(--stroke-strong)",
-                  backgroundColor: dragOver
-                    ? "var(--accent-subtle)"
-                    : "var(--control-bg)",
-                }}
-                className="cursor-pointer rounded-[8px] border-2 border-dashed p-3 text-center transition-colors duration-150 ease-[var(--ease-fluent)] hover:bg-[var(--control-hover)]"
-              >
-                <Upload
-                  className="mx-auto mb-1 h-4 w-4"
-                  style={{ color: "var(--accent-primary)" }}
-                />
-                {selectedFile ? (
-                  <div className="text-xs">
-                    <div className="truncate font-semibold text-[var(--text-primary)]">
-                      {selectedFile.name}
-                    </div>
-                    <div className="text-[11px] text-[var(--text-secondary)]">
-                      {(selectedFile.size / (1024 * 1024)).toFixed(1)} MB — click to change
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    <span
-                      className="font-semibold"
-                      style={{ color: "var(--accent-primary)" }}
-                    >
-                      Choose Video File
-                    </span>{" "}
-                    or drag &amp; drop here
-                    <div className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
-                      MP4, MKV, MOV, WEBM
-                    </div>
-                  </div>
-                )}
-              </div>
-            </>
-          ) : (
-            <input
-              type="text"
-              required
-              value={localPath}
-              onChange={(e) => setLocalPath(e.target.value)}
-              placeholder="D:\Videos\stream_vod.mp4"
-              className="w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:outline-none"
-            />
-          )}
-
           <button
             type="button"
-            onClick={() => setUseDiskPath((v) => !v)}
-            className="text-[11px] text-[var(--text-secondary)] underline hover:text-[var(--text-primary)]"
+            disabled={picking || submitting}
+            onClick={() => void handleBrowseLocal()}
+            className="flex w-full items-center justify-center gap-1.5 rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)] hover:bg-[var(--control-hover)] disabled:opacity-50"
           >
-            {useDiskPath
-              ? "Switch to File Upload button"
-              : "Or paste existing disk path (no copy)"}
+            <FolderOpen
+              className="h-3.5 w-3.5"
+              style={{ color: "var(--accent-primary)" }}
+            />
+            <span>{picking ? "Opening Explorer..." : "Browse Local Video (No Copy)"}</span>
           </button>
+
+          <input
+            type="text"
+            required
+            value={localPath}
+            onChange={(e) => {
+              setLocalPath(e.target.value);
+              setErr(null);
+            }}
+            placeholder="D:\Videos\stream_vod.mp4"
+            className="w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:outline-none"
+          />
+          <p className="text-[10px] text-[var(--text-tertiary)]">
+            Video dibaca langsung dari folder asli tanpa disalin/dipindah ke direktori app.
+          </p>
         </div>
       ) : (
         <input
@@ -193,27 +144,6 @@ export function IngestPanel({ onCreate, onUploadFile }: Props) {
         className="w-full rounded-[4px] border border-[var(--stroke-default)] bg-[var(--control-bg)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-primary)] focus:outline-none"
       />
 
-      {uploadPct !== null && (
-        <div className="space-y-1 text-[11px]">
-          <div
-            className="flex justify-between font-medium tabular-nums"
-            style={{ color: "var(--accent-primary)" }}
-          >
-            <span>Uploading video...</span>
-            <span>{uploadPct}%</span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--control-bg)]">
-            <div
-              className="h-full transition-all duration-150"
-              style={{
-                width: `${uploadPct}%`,
-                backgroundColor: "var(--accent-primary)",
-              }}
-            />
-          </div>
-        </div>
-      )}
-
       {err && (
         <InfoBar severity="error" onDismiss={() => setErr(null)}>
           {err}
@@ -231,11 +161,9 @@ export function IngestPanel({ onCreate, onUploadFile }: Props) {
       >
         <Plus className="h-3.5 w-3.5" />
         {submitting
-          ? uploadPct !== null
-            ? `Uploading (${uploadPct}%)...`
-            : "Starting Ingest..."
-          : sourceType === "local" && !useDiskPath
-            ? "Upload & Open Video"
+          ? "Starting Ingest..."
+          : sourceType === "local"
+            ? "Open Video"
             : "Ingest Video"}
       </button>
     </form>

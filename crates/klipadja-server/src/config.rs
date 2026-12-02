@@ -13,12 +13,38 @@ pub struct AppPaths {
     pub settings_path: PathBuf,
 }
 
+fn is_portable_root(dir: &Path) -> bool {
+    dir.join("frontend").join("dist").join("index.html").is_file() || dir.join("bin").is_dir()
+}
+
+fn resolve_root_dir(
+    env_override: Option<std::ffi::OsString>,
+    exe_dir: Option<&Path>,
+    cwd: PathBuf,
+) -> PathBuf {
+    if let Some(val) = env_override {
+        if !val.is_empty() {
+            return PathBuf::from(val);
+        }
+    }
+    if let Some(dir) = exe_dir {
+        if is_portable_root(dir) {
+            return dir.to_path_buf();
+        }
+    }
+    cwd
+}
+
 impl AppPaths {
     pub fn discover() -> anyhow::Result<Self> {
-        let root_dir = match std::env::var_os("KLIPADJA_ROOT") {
-            Some(val) if !val.is_empty() => PathBuf::from(val),
-            _ => std::env::current_dir()?,
-        };
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf));
+        let root_dir = resolve_root_dir(
+            std::env::var_os("KLIPADJA_ROOT"),
+            exe_dir.as_deref(),
+            std::env::current_dir()?,
+        );
         let bin_dir = root_dir.join("bin");
         let data_dir = root_dir.join("data");
         let projects_dir = data_dir.join("projects");
@@ -248,5 +274,55 @@ pub fn probe_system(paths: &AppPaths, settings: &AppSettings) -> SystemProbe {
         face_models: list_face_models(&paths.models_dir),
         bin_dir: paths.bin_dir.to_string_lossy().into_owned(),
         data_dir: paths.data_dir.to_string_lossy().into_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_root_dir;
+    use std::ffi::OsString;
+
+    #[test]
+    fn resolves_portable_exe_dir_when_dist_or_bin_present() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let temp_root = std::env::temp_dir().join(format!("klipadja_cfg_test_{stamp}"));
+        let portable_dir = temp_root.join("portable");
+        let cwd_dir = temp_root.join("cwd");
+        std::fs::create_dir_all(portable_dir.join("frontend").join("dist")).unwrap();
+        std::fs::write(portable_dir.join("frontend").join("dist").join("index.html"), "<html></html>").unwrap();
+        std::fs::create_dir_all(&cwd_dir).unwrap();
+
+        let resolved = resolve_root_dir(None, Some(&portable_dir), cwd_dir.clone());
+        assert_eq!(resolved, portable_dir);
+
+        let override_dir = temp_root.join("override");
+        let resolved_override = resolve_root_dir(
+            Some(OsString::from(override_dir.as_os_str())),
+            Some(&portable_dir),
+            cwd_dir,
+        );
+        assert_eq!(resolved_override, override_dir);
+
+        let _ = std::fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn falls_back_to_cwd_when_exe_dir_is_target_debug() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let temp_root = std::env::temp_dir().join(format!("klipadja_cfg_cwd_{stamp}"));
+        let debug_dir = temp_root.join("target").join("debug");
+        let cwd_dir = temp_root.clone();
+        std::fs::create_dir_all(&debug_dir).unwrap();
+
+        let resolved = resolve_root_dir(Some(OsString::new()), Some(&debug_dir), cwd_dir.clone());
+        assert_eq!(resolved, cwd_dir);
+
+        let _ = std::fs::remove_dir_all(&temp_root);
     }
 }

@@ -438,12 +438,23 @@ export function StudioPlayer({
 
   useEffect(() => {
     if (activeWm && activeWm.enabled && activeWm.kind === "image" && activeWm.image_path) {
+      let cancelled = false;
+      wmImageRef.current = null;
       const img = new Image();
       img.onload = () => {
+        if (cancelled) return;
         wmImageRef.current = img;
         drawFrame();
       };
+      img.onerror = () => {
+        if (cancelled) return;
+        wmImageRef.current = null;
+        drawFrame();
+      };
       img.src = `${api.watermarkImageUrl()}?v=${encodeURIComponent(activeWm.image_path)}`;
+      return () => {
+        cancelled = true;
+      };
     } else {
       wmImageRef.current = null;
     }

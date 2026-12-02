@@ -15,6 +15,8 @@ import type {
   Project,
   ProjectDetailResponse,
   SystemProbe,
+  ToolDownloadProgress,
+  ToolsUpdateCheckResponse,
   TranscribeRequest,
   Transcript,
   UpdateClipRequest,
@@ -46,6 +48,34 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getProbe: () => request<SystemProbe>("/api/system/probe"),
+  pickLocalVideo: () =>
+    request<{ path: string | null }>("/api/system/pick-video", {
+      method: "POST",
+    }),
+  pickFile: (opts?: { title?: string; filter?: string }) =>
+    request<{ path: string | null }>("/api/system/pick-file", {
+      method: "POST",
+      body: JSON.stringify(opts ?? {}),
+    }),
+  openFolder: (
+    target: "bin" | "models" | "data" | "projects" | "renders",
+    projectId?: string | null
+  ) =>
+    request<{ opened: string }>("/api/system/open-folder", {
+      method: "POST",
+      body: JSON.stringify(
+        projectId ? { target, project_id: projectId } : { target }
+      ),
+    }),
+  checkToolUpdates: () =>
+    request<ToolsUpdateCheckResponse>("/api/system/tools/check-updates"),
+  installTool: (id: string) =>
+    request<ToolDownloadProgress>("/api/system/tools/install", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    }),
+  getToolDownloads: () =>
+    request<Record<string, ToolDownloadProgress>>("/api/system/tools/downloads"),
   getSettings: () => request<AppSettings>("/api/settings"),
   saveSettings: (settings: AppSettings) =>
     request<AppSettings>("/api/settings", {

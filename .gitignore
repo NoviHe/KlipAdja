@@ -8,3 +8,5 @@ bin/*.dll
 *.db-wal
 *.db-shm
 docs/ui-redesign/
+dist-portable/
+dist-installer/

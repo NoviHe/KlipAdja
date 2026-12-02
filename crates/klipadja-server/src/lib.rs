@@ -6,12 +6,14 @@ pub mod highlights_worker;
 pub mod ingest;
 pub mod render;
 pub mod routes;
+pub mod tools_manager;
 pub mod transcribe;
 
 use config::{load_settings, AppPaths};
 use db::Db;
 use render::RenderQueue;
 use routes::{build_router, AppState};
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
@@ -39,6 +41,7 @@ pub async fn start_server(port: u16) -> anyhow::Result<(SocketAddr, JoinHandle<a
         settings: settings_lock,
         ws_tx,
         render_queue,
+        tool_downloads: Arc::new(RwLock::new(HashMap::new())),
     };
 
     let mut app = build_router(state);

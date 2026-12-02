@@ -58,15 +58,26 @@ export function TitleBar({
           title="KlipAdja — Rust + CUDA Studio"
           className="flex items-center gap-2 shrink-0"
         >
-          <div
-            style={{
-              backgroundColor: "var(--accent-primary)",
-              color: "var(--accent-text)",
-            }}
-            className="flex h-6 w-6 items-center justify-center rounded-[4px] text-xs font-black"
+          <svg
+            viewBox="0 0 256 256"
+            className="h-6 w-6 shrink-0"
+            aria-hidden="true"
           >
-            K
-          </div>
+            <path
+              fill="#18181B"
+              stroke="rgba(255,255,255,0.16)"
+              strokeWidth="6"
+              d="M 56 16 H 200 A 40 40 0 0 1 240 56 V 168 L 198.4 240 H 56 A 40 40 0 0 1 16 200 V 56 A 40 40 0 0 1 56 16 Z"
+            />
+            <path
+              fill="#FAFAFA"
+              d="M 128 58 L 191.5 168 H 157 L 128 117.8 L 99 168 H 64.5 Z"
+            />
+            <path
+              fill="#F59E0B"
+              d="M 112 152 L 151.8 175 L 112 198 Z"
+            />
+          </svg>
           <span className="text-xs font-bold tracking-tight text-[var(--text-primary)]">
             KlipAdja
           </span>
